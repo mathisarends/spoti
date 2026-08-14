@@ -24,7 +24,7 @@ var deviceListCmd = &cobra.Command{
 			return err
 		}
 		if len(devices) == 0 {
-			fmt.Println("No devices found.")
+			fmt.Fprintln(cmd.OutOrStdout(), "No devices found.")
 			return nil
 		}
 		for _, d := range devices {
@@ -32,7 +32,7 @@ var deviceListCmd = &cobra.Command{
 			if d.IsActive {
 				active = " (active)"
 			}
-			fmt.Printf("%s  %-10s %s  vol=%d%%%s\n", d.ID, d.Type, d.Name, d.VolumePercent, active)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s  %-10s %s  vol=%d%%%s\n", d.ID, d.Type, d.Name, d.VolumePercent, active)
 		}
 		return nil
 	},

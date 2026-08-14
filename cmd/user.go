@@ -23,7 +23,7 @@ var userMeCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s (%s)\n", me.DisplayName, me.ID)
+		fmt.Fprintf(cmd.OutOrStdout(), "%s (%s)\n", me.DisplayName, me.ID)
 		return nil
 	},
 }
@@ -43,7 +43,7 @@ var userTopTracksCmd = &cobra.Command{
 			return err
 		}
 		for i, t := range page.Items {
-			fmt.Printf("%d. %s — %s\n", i+1, t.Name, artistNames(t.Artists))
+			fmt.Fprintf(cmd.OutOrStdout(), "%d. %s — %s\n", i+1, t.Name, artistNames(t.Artists))
 		}
 		return nil
 	},
@@ -64,7 +64,7 @@ var userTopArtistsCmd = &cobra.Command{
 			return err
 		}
 		for i, a := range page.Items {
-			fmt.Printf("%d. %s\n", i+1, a.Name)
+			fmt.Fprintf(cmd.OutOrStdout(), "%d. %s\n", i+1, a.Name)
 		}
 		return nil
 	},
@@ -84,7 +84,7 @@ var userHistoryCmd = &cobra.Command{
 			return err
 		}
 		for _, item := range page.Items {
-			fmt.Printf("%s — %s\n", item.Track.Name, artistNames(item.Track.Artists))
+			fmt.Fprintf(cmd.OutOrStdout(), "%s — %s\n", item.Track.Name, artistNames(item.Track.Artists))
 		}
 		return nil
 	},

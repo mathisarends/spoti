@@ -29,27 +29,27 @@ var searchCmd = &cobra.Command{
 		switch kind {
 		case "track":
 			for _, t := range result.Tracks.Items {
-				fmt.Printf("%s  %s — %s\n", t.URI, t.Name, artistNames(t.Artists))
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s — %s\n", t.URI, t.Name, artistNames(t.Artists))
 			}
 		case "album":
 			for _, a := range result.Albums.Items {
-				fmt.Printf("%s  %s — %s\n", a.URI, a.Name, artistNames(a.Artists))
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s — %s\n", a.URI, a.Name, artistNames(a.Artists))
 			}
 		case "artist":
 			for _, a := range result.Artists.Items {
-				fmt.Printf("%s  %s\n", a.URI, a.Name)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s\n", a.URI, a.Name)
 			}
 		case "playlist":
 			for _, p := range result.Playlists.Items {
-				fmt.Printf("%s  %s (%s)\n", p.URI, p.Name, p.Owner.DisplayName)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s (%s)\n", p.URI, p.Name, p.Owner.DisplayName)
 			}
 		case "show":
 			for _, s := range result.Shows.Items {
-				fmt.Printf("%s  %s — %s\n", s.URI, s.Name, s.Publisher)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s — %s\n", s.URI, s.Name, s.Publisher)
 			}
 		case "episode":
 			for _, e := range result.Episodes.Items {
-				fmt.Printf("%s  %s\n", e.URI, e.Name)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s\n", e.URI, e.Name)
 			}
 		default:
 			return fmt.Errorf("unknown search type %q (want track|album|artist|playlist|show|episode)", kind)

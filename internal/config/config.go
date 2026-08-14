@@ -28,7 +28,16 @@ type Tokens struct {
 	Scope        string `json:"scope"`
 }
 
+// Dir returns the directory spoti stores its config and tokens in.
+// SPOTI_CONFIG_DIR overrides the OS default, which is mainly useful for tests.
 func Dir() (string, error) {
+	if v := os.Getenv("SPOTI_CONFIG_DIR"); v != "" {
+		if err := os.MkdirAll(v, 0o700); err != nil {
+			return "", err
+		}
+		return v, nil
+	}
+
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err

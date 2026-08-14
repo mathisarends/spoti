@@ -22,7 +22,8 @@ func Execute() {
 	}
 }
 
-func newClient() (*spotify.Client, error) {
+// newClient is a var so tests can substitute a client pointed at a fake server.
+var newClient = func() (*spotify.Client, error) {
 	app, err := config.LoadApp()
 	if err != nil {
 		return nil, err

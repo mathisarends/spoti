@@ -31,7 +31,7 @@ var libraryListCmd = &cobra.Command{
 				return err
 			}
 			for _, t := range tracks {
-				fmt.Printf("%s  %s — %s\n", t.URI, t.Name, artistNames(t.Artists))
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s — %s\n", t.URI, t.Name, artistNames(t.Artists))
 			}
 		case "albums":
 			albums, err := client.SavedAlbums(ctx, limit, 0)
@@ -39,7 +39,7 @@ var libraryListCmd = &cobra.Command{
 				return err
 			}
 			for _, a := range albums {
-				fmt.Printf("%s  %s — %s\n", a.URI, a.Name, artistNames(a.Artists))
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s — %s\n", a.URI, a.Name, artistNames(a.Artists))
 			}
 		case "shows":
 			page, err := client.SavedShows(ctx, limit, 0)
@@ -47,7 +47,7 @@ var libraryListCmd = &cobra.Command{
 				return err
 			}
 			for _, s := range page.Items {
-				fmt.Printf("%s  %s\n", s.URI, s.Name)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s\n", s.URI, s.Name)
 			}
 		case "episodes":
 			page, err := client.SavedEpisodes(ctx, limit, 0)
@@ -55,7 +55,7 @@ var libraryListCmd = &cobra.Command{
 				return err
 			}
 			for _, e := range page.Items {
-				fmt.Printf("%s  %s\n", e.URI, e.Name)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %s\n", e.URI, e.Name)
 			}
 		}
 		return nil
@@ -84,7 +84,7 @@ var librarySaveCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Println("Saved.")
+		fmt.Fprintln(cmd.OutOrStdout(), "Saved.")
 		return nil
 	},
 }
@@ -111,7 +111,7 @@ var libraryRemoveCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Println("Removed.")
+		fmt.Fprintln(cmd.OutOrStdout(), "Removed.")
 		return nil
 	},
 }

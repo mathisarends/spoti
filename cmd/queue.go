@@ -24,10 +24,10 @@ var queueShowCmd = &cobra.Command{
 			return err
 		}
 		if q.CurrentlyPlaying != nil {
-			fmt.Printf("Now playing: %s — %s\n", q.CurrentlyPlaying.Name, artistNames(q.CurrentlyPlaying.Artists))
+			fmt.Fprintf(cmd.OutOrStdout(), "Now playing: %s — %s\n", q.CurrentlyPlaying.Name, artistNames(q.CurrentlyPlaying.Artists))
 		}
 		for i, t := range q.Queue {
-			fmt.Printf("%d. %s — %s\n", i+1, t.Name, artistNames(t.Artists))
+			fmt.Fprintf(cmd.OutOrStdout(), "%d. %s — %s\n", i+1, t.Name, artistNames(t.Artists))
 		}
 		return nil
 	},

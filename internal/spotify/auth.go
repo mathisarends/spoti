@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -14,9 +15,24 @@ import (
 )
 
 const (
-	authURL  = "https://accounts.spotify.com/authorize"
-	tokenURL = "https://accounts.spotify.com/api/token"
+	defaultAuthURL  = "https://accounts.spotify.com/authorize"
+	defaultTokenURL = "https://accounts.spotify.com/api/token"
 )
+
+// authURL and tokenURL are overridable via SPOTI_AUTHORIZE_URL / SPOTI_TOKEN_URL, mainly for tests.
+func authURL() string {
+	if v := os.Getenv("SPOTI_AUTHORIZE_URL"); v != "" {
+		return v
+	}
+	return defaultAuthURL
+}
+
+func tokenURL() string {
+	if v := os.Getenv("SPOTI_TOKEN_URL"); v != "" {
+		return v
+	}
+	return defaultTokenURL
+}
 
 type Authenticator struct {
 	App config.App
@@ -73,7 +89,7 @@ func (a *Authenticator) Login(ctx context.Context) (config.Tokens, error) {
 		"code_challenge_method": {"S256"},
 		"code_challenge":        {pair.Challenge},
 	}
-	consentURL := authURL + "?" + q.Encode()
+	consentURL := authURL() + "?" + q.Encode()
 
 	fmt.Println("Open this URL to authorize spoti with Spotify:")
 	fmt.Println(consentURL)
@@ -117,7 +133,7 @@ func (a *Authenticator) refresh(ctx context.Context, refreshToken string) (confi
 }
 
 func (a *Authenticator) requestToken(ctx context.Context, form url.Values) (config.Tokens, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL(), strings.NewReader(form.Encode()))
 	if err != nil {
 		return config.Tokens{}, err
 	}

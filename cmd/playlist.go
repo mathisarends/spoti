@@ -25,7 +25,7 @@ var playlistListCmd = &cobra.Command{
 			return err
 		}
 		for _, p := range page.Items {
-			fmt.Printf("%s  %s (%d tracks)\n", p.ID, p.Name, p.Tracks.Total)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s  %s (%d tracks)\n", p.ID, p.Name, p.Tracks.Total)
 		}
 		return nil
 	},
@@ -46,7 +46,7 @@ var playlistTracksCmd = &cobra.Command{
 			return err
 		}
 		for i, item := range page.Items {
-			fmt.Printf("%d. %s — %s\n", i+1, item.Track.Name, artistNames(item.Track.Artists))
+			fmt.Fprintf(cmd.OutOrStdout(), "%d. %s — %s\n", i+1, item.Track.Name, artistNames(item.Track.Artists))
 		}
 		return nil
 	},
@@ -72,7 +72,7 @@ var playlistCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Created %s (%s)\n", playlist.Name, playlist.ID)
+		fmt.Fprintf(cmd.OutOrStdout(), "Created %s (%s)\n", playlist.Name, playlist.ID)
 		return nil
 	},
 }
@@ -89,7 +89,7 @@ var playlistAddCmd = &cobra.Command{
 		if err := client.AddPlaylistTracks(cmd.Context(), args[0], args[1:], -1); err != nil {
 			return err
 		}
-		fmt.Println("Added.")
+		fmt.Fprintln(cmd.OutOrStdout(), "Added.")
 		return nil
 	},
 }
@@ -106,7 +106,7 @@ var playlistRemoveCmd = &cobra.Command{
 		if err := client.RemovePlaylistTracks(cmd.Context(), args[0], args[1:]); err != nil {
 			return err
 		}
-		fmt.Println("Removed.")
+		fmt.Fprintln(cmd.OutOrStdout(), "Removed.")
 		return nil
 	},
 }
@@ -123,7 +123,7 @@ var playlistReplaceCmd = &cobra.Command{
 		if err := client.ReplacePlaylistTracks(cmd.Context(), args[0], args[1:]); err != nil {
 			return err
 		}
-		fmt.Println("Replaced.")
+		fmt.Fprintln(cmd.OutOrStdout(), "Replaced.")
 		return nil
 	},
 }

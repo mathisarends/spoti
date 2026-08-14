@@ -24,37 +24,37 @@ var infoCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s — %s (%s)\n", t.Name, artistNames(t.Artists), t.Album.Name)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s — %s (%s)\n", t.Name, artistNames(t.Artists), t.Album.Name)
 		case "album":
 			a, err := client.GetAlbum(ctx, id)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s — %s (%s)\n", a.Name, artistNames(a.Artists), a.ReleaseDate)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s — %s (%s)\n", a.Name, artistNames(a.Artists), a.ReleaseDate)
 		case "artist":
 			a, err := client.GetArtist(ctx, id)
 			if err != nil {
 				return err
 			}
-			fmt.Println(a.Name)
+			fmt.Fprintln(cmd.OutOrStdout(), a.Name)
 		case "playlist":
 			p, err := client.GetPlaylist(ctx, id)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s by %s (%d tracks)\n", p.Name, p.Owner.DisplayName, p.Tracks.Total)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s by %s (%d tracks)\n", p.Name, p.Owner.DisplayName, p.Tracks.Total)
 		case "show":
 			s, err := client.GetShow(ctx, id)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s — %s\n", s.Name, s.Publisher)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s — %s\n", s.Name, s.Publisher)
 		case "episode":
 			e, err := client.GetEpisode(ctx, id)
 			if err != nil {
 				return err
 			}
-			fmt.Println(e.Name)
+			fmt.Fprintln(cmd.OutOrStdout(), e.Name)
 		default:
 			return fmt.Errorf("unknown item type %q (want track|album|artist|playlist|show|episode)", kind)
 		}

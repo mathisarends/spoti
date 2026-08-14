@@ -7,19 +7,27 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 
 	"github.com/mathisarends/spoti/internal/config"
 )
 
-const baseURL = "https://api.spotify.com/v1"
+const defaultBaseURL = "https://api.spotify.com/v1"
 
 type Client struct {
-	auth *Authenticator
-	http *http.Client
+	auth    *Authenticator
+	http    *http.Client
+	baseURL string
 }
 
+// NewClient builds a client for the Spotify Web API. SPOTI_API_BASE_URL
+// overrides the default base URL, which is mainly useful for tests.
 func NewClient(app config.App) *Client {
-	return &Client{auth: NewAuthenticator(app), http: http.DefaultClient}
+	baseURL := defaultBaseURL
+	if v := os.Getenv("SPOTI_API_BASE_URL"); v != "" {
+		baseURL = v
+	}
+	return &Client{auth: NewAuthenticator(app), http: http.DefaultClient, baseURL: baseURL}
 }
 
 // APIError is returned for any non-2xx response from the Spotify Web API.
@@ -47,7 +55,7 @@ func (c *Client) request(ctx context.Context, method, path string, query map[str
 		reqBody = bytes.NewReader(b)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, reqBody)
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reqBody)
 	if err != nil {
 		return err
 	}
