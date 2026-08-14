@@ -19,8 +19,12 @@ type callbackServer struct {
 func newCallbackServer(redirect *url.URL, state string, codeCh chan<- string, errCh chan<- error) *callbackServer {
 	cs := &callbackServer{addr: redirect.Host, state: state, codeCh: codeCh, errCh: errCh}
 
+	path := redirect.Path
+	if path == "" {
+		path = "/"
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc(redirect.Path, cs.handle)
+	mux.HandleFunc(path, cs.handle)
 	cs.srv = &http.Server{Addr: cs.addr, Handler: mux}
 	return cs
 }

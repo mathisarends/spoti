@@ -42,6 +42,7 @@ func Dir() (string, error) {
 
 // Env vars (SPOTI_CLIENT_ID, SPOTI_CLIENT_SECRET, SPOTI_REDIRECT_URI) win over the config file.
 func LoadApp() (App, error) {
+	loadDotEnv()
 	app := App{RedirectURI: defaultRedirectURI}
 
 	dir, err := Dir()
