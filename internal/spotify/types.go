@@ -26,6 +26,8 @@ type Track struct {
 	Name       string   `json:"name"`
 	URI        string   `json:"uri"`
 	DurationMs int      `json:"duration_ms"`
+	Popularity int      `json:"popularity"`
+	Explicit   bool     `json:"explicit"`
 	Artists    []Artist `json:"artists"`
 	Album      Album    `json:"album"`
 }

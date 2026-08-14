@@ -11,8 +11,8 @@ import (
 func TestQueueShow(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 		writeJSONFixture(t, w, spotify.QueueResponse{
-			CurrentlyPlaying: &spotify.Track{Name: "Now", Artists: []spotify.Artist{{Name: "A"}}},
-			Queue:            []spotify.Track{{Name: "Next", Artists: []spotify.Artist{{Name: "B"}}}},
+			CurrentlyPlaying: &spotify.Track{ID: "now", Name: "Now", Artists: []spotify.Artist{{Name: "A"}}},
+			Queue:            []spotify.Track{{ID: "next", Name: "Next", Artists: []spotify.Artist{{Name: "B"}}}},
 		})
 	})
 	withClient(t, client)
@@ -21,10 +21,10 @@ func TestQueueShow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute() error = %v, output = %q", err, out)
 	}
-	if !strings.Contains(out, "Now playing: Now — A") {
+	if !strings.Contains(out, "Now playing: spotify:track:now  Now — A") {
 		t.Errorf("output = %q, want it to mention now playing", out)
 	}
-	if !strings.Contains(out, "1. Next — B") {
+	if !strings.Contains(out, "1. spotify:track:next  Next — B") {
 		t.Errorf("output = %q, want it to list the queue", out)
 	}
 }

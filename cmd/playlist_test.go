@@ -25,7 +25,7 @@ func TestPlaylistList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if !strings.Contains(out, "p1  Mix (5 tracks)") {
+	if !strings.Contains(out, "spotify:playlist:p1  Mix (5 tracks)") {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -36,7 +36,7 @@ func TestPlaylistTracks(t *testing.T) {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		writeJSONFixture(t, w, spotify.Paging[spotify.PlaylistTrackItem]{Items: []spotify.PlaylistTrackItem{
-			{Track: spotify.Track{Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}}},
+			{Track: spotify.Track{ID: "t1", Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}}},
 		}})
 	})
 	withClient(t, client)
@@ -45,7 +45,7 @@ func TestPlaylistTracks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if !strings.Contains(out, "1. Song — Artist") {
+	if !strings.Contains(out, "1. spotify:track:t1  Song — Artist") {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -72,7 +72,7 @@ func TestPlaylistCreate(t *testing.T) {
 	if gotBody["name"] != "My Mix" || gotBody["description"] != "desc" || gotBody["public"] != true {
 		t.Errorf("body = %+v", gotBody)
 	}
-	if !strings.Contains(out, "Created My Mix (new-id)") {
+	if !strings.Contains(out, "Created My Mix (spotify:playlist:new-id)") {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -110,5 +110,16 @@ func TestPlaylistAddRemoveReplace(t *testing.T) {
 				t.Errorf("output = %q, want it to contain %q", out, tt.wantOut)
 			}
 		})
+	}
+}
+
+func TestPlaylistReplaceRequiresAtLeastOneItem(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("API should not be called without replacement items")
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "playlist", "replace", "p1"); err == nil {
+		t.Error("execute() error = nil, want missing item error")
 	}
 }

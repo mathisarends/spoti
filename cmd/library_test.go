@@ -89,6 +89,22 @@ func TestLibrarySaveAndRemove(t *testing.T) {
 	}
 }
 
+func TestLibrarySaveNormalizesSpotifyURI(t *testing.T) {
+	var gotIDs string
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotIDs = r.URL.Query().Get("ids")
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "library", "save", "tracks", "spotify:track:t1", "https://open.spotify.com/track/t2"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if gotIDs != "t1,t2" {
+		t.Errorf("ids = %q, want t1,t2", gotIDs)
+	}
+}
+
 func TestLibrarySaveUnsupportedKind(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 		t.Error("API should not be called for an unsupported kind")

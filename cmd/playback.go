@@ -17,6 +17,7 @@ func deviceFlag(cmd *cobra.Command) string {
 var playCmd = &cobra.Command{
 	Use:   "play [uri]",
 	Short: "Start or resume playback, optionally on a track/album/playlist URI",
+	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := newClient()
 		if err != nil {
@@ -24,11 +25,15 @@ var playCmd = &cobra.Command{
 		}
 		opts := spotify.PlayOptions{DeviceID: deviceFlag(cmd)}
 		if len(args) > 0 {
-			uri := args[0]
-			if strings.Contains(uri, ":track:") {
-				opts.URIs = []string{uri}
+			defaultKind, _ := cmd.Flags().GetString("type")
+			ref, err := parseSpotifyRef(args[0], defaultKind, "track", "episode", "album", "artist", "playlist", "show")
+			if err != nil {
+				return err
+			}
+			if ref.Kind == "track" || ref.Kind == "episode" {
+				opts.URIs = []string{ref.URI}
 			} else {
-				opts.ContextURI = uri
+				opts.ContextURI = ref.URI
 			}
 		}
 		if err := client.Play(cmd.Context(), opts); err != nil {
@@ -185,8 +190,9 @@ var stateCmd = &cobra.Command{
 		if state.IsPlaying {
 			status = "Playing"
 		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s — %s\n", status, state.Item.Name, artistNames(state.Item.Artists))
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Device: %s | Shuffle: %v | Repeat: %s\n", state.Device.Name, state.ShuffleState, state.RepeatState)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s  %s — %s\n", status, outputURI("track", state.Item.ID, state.Item.URI), state.Item.Name, artistNames(state.Item.Artists))
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Position: %d/%d ms\n", state.ProgressMs, state.Item.DurationMs)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Device: %s (%s) | Volume: %d%% | Shuffle: %v | Repeat: %s\n", state.Device.Name, state.Device.ID, state.Device.VolumePercent, state.ShuffleState, state.RepeatState)
 		return nil
 	},
 }
@@ -200,6 +206,7 @@ func artistNames(artists []spotify.Artist) string {
 }
 
 func init() {
+	playCmd.Flags().String("type", "track", "type for a bare ID: track, episode, album, artist, playlist, or show")
 	for _, c := range []*cobra.Command{playCmd, pauseCmd, nextCmd, prevCmd, seekCmd, volumeCmd, shuffleCmd, repeatCmd} {
 		c.Flags().String("device", "", "target device ID")
 	}

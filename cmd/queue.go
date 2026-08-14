@@ -24,10 +24,10 @@ var queueShowCmd = &cobra.Command{
 			return err
 		}
 		if q.CurrentlyPlaying != nil {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Now playing: %s — %s\n", q.CurrentlyPlaying.Name, artistNames(q.CurrentlyPlaying.Artists))
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Now playing: %s  %s — %s\n", outputURI("track", q.CurrentlyPlaying.ID, q.CurrentlyPlaying.URI), q.CurrentlyPlaying.Name, artistNames(q.CurrentlyPlaying.Artists))
 		}
 		for i, t := range q.Queue {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s — %s\n", i+1, t.Name, artistNames(t.Artists))
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s  %s — %s\n", i+1, outputURI("track", t.ID, t.URI), t.Name, artistNames(t.Artists))
 		}
 		return nil
 	},
@@ -38,11 +38,15 @@ var queueAddCmd = &cobra.Command{
 	Short: "Add a track or episode to the queue",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		uri, err := spotifyURI(args[0], "track", "track", "episode")
+		if err != nil {
+			return err
+		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		if err := client.AddToQueue(cmd.Context(), args[0], deviceFlag(cmd)); err != nil {
+		if err := client.AddToQueue(cmd.Context(), uri, deviceFlag(cmd)); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Added to queue.")

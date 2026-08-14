@@ -18,7 +18,7 @@ func TestUserMe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if !strings.Contains(out, "Me (me-id)") {
+	if !strings.Contains(out, "Me (spotify:user:me-id)") {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -28,7 +28,7 @@ func TestUserTopTracks(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 		gotTimeRange = r.URL.Query().Get("time_range")
 		writeJSONFixture(t, w, spotify.Paging[spotify.Track]{Items: []spotify.Track{
-			{Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}},
+			{ID: "t1", Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}},
 		}})
 	})
 	withClient(t, client)
@@ -40,14 +40,14 @@ func TestUserTopTracks(t *testing.T) {
 	if gotTimeRange != "short_term" {
 		t.Errorf("time_range = %q", gotTimeRange)
 	}
-	if !strings.Contains(out, "1. Song — Artist") {
+	if !strings.Contains(out, "1. spotify:track:t1  Song — Artist") {
 		t.Errorf("output = %q", out)
 	}
 }
 
 func TestUserTopArtists(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
-		writeJSONFixture(t, w, spotify.Paging[spotify.Artist]{Items: []spotify.Artist{{Name: "Artist"}}})
+		writeJSONFixture(t, w, spotify.Paging[spotify.Artist]{Items: []spotify.Artist{{ID: "a1", Name: "Artist"}}})
 	})
 	withClient(t, client)
 
@@ -55,7 +55,7 @@ func TestUserTopArtists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if !strings.Contains(out, "1. Artist") {
+	if !strings.Contains(out, "1. spotify:artist:a1  Artist") {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -65,7 +65,7 @@ func TestUserHistory(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 		gotLimit = r.URL.Query().Get("limit")
 		writeJSONFixture(t, w, spotify.Paging[spotify.PlaylistTrackItem]{Items: []spotify.PlaylistTrackItem{
-			{Track: spotify.Track{Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}}},
+			{Track: spotify.Track{ID: "t1", Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}}},
 		}})
 	})
 	withClient(t, client)
@@ -77,7 +77,7 @@ func TestUserHistory(t *testing.T) {
 	if gotLimit != "20" {
 		t.Errorf("limit = %q", gotLimit)
 	}
-	if !strings.Contains(out, "Song — Artist") {
+	if !strings.Contains(out, "spotify:track:t1  Song — Artist") {
 		t.Errorf("output = %q", out)
 	}
 }

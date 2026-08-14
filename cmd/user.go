@@ -23,7 +23,7 @@ var userMeCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s (%s)\n", me.DisplayName, me.ID)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s (%s)\n", me.DisplayName, outputURI("user", me.ID, me.URI))
 		return nil
 	},
 }
@@ -43,7 +43,7 @@ var userTopTracksCmd = &cobra.Command{
 			return err
 		}
 		for i, t := range page.Items {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s — %s\n", i+1, t.Name, artistNames(t.Artists))
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s  %s — %s\n", i+1, outputURI("track", t.ID, t.URI), t.Name, artistNames(t.Artists))
 		}
 		return nil
 	},
@@ -64,7 +64,7 @@ var userTopArtistsCmd = &cobra.Command{
 			return err
 		}
 		for i, a := range page.Items {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s\n", i+1, a.Name)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s  %s\n", i+1, outputURI("artist", a.ID, a.URI), a.Name)
 		}
 		return nil
 	},
@@ -84,7 +84,7 @@ var userHistoryCmd = &cobra.Command{
 			return err
 		}
 		for _, item := range page.Items {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s — %s\n", item.Track.Name, artistNames(item.Track.Artists))
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s — %s\n", outputURI("track", item.Track.ID, item.Track.URI), item.Track.Name, artistNames(item.Track.Artists))
 		}
 		return nil
 	},

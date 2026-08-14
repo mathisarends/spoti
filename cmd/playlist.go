@@ -25,7 +25,7 @@ var playlistListCmd = &cobra.Command{
 			return err
 		}
 		for _, p := range page.Items {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s (%d tracks)\n", p.ID, p.Name, p.Tracks.Total)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s (%d tracks)\n", outputURI("playlist", p.ID, p.URI), p.Name, p.Tracks.Total)
 		}
 		return nil
 	},
@@ -36,17 +36,21 @@ var playlistTracksCmd = &cobra.Command{
 	Short: "List tracks in a playlist",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		playlistID, err := spotifyID(args[0], "playlist")
+		if err != nil {
+			return err
+		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
 		limit, _ := cmd.Flags().GetInt("limit")
-		page, err := client.PlaylistTracks(cmd.Context(), args[0], limit, 0)
+		page, err := client.PlaylistTracks(cmd.Context(), playlistID, limit, 0)
 		if err != nil {
 			return err
 		}
 		for i, item := range page.Items {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s — %s\n", i+1, item.Track.Name, artistNames(item.Track.Artists))
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s  %s — %s\n", i+1, outputURI("track", item.Track.ID, item.Track.URI), item.Track.Name, artistNames(item.Track.Artists))
 		}
 		return nil
 	},
@@ -72,7 +76,7 @@ var playlistCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Created %s (%s)\n", playlist.Name, playlist.ID)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Created %s (%s)\n", playlist.Name, outputURI("playlist", playlist.ID, playlist.URI))
 		return nil
 	},
 }
@@ -82,11 +86,19 @@ var playlistAddCmd = &cobra.Command{
 	Short: "Add tracks to a playlist",
 	Args:  cobra.MinimumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		playlistID, err := spotifyID(args[0], "playlist")
+		if err != nil {
+			return err
+		}
+		uris, err := spotifyURIs(args[1:], "track", "track", "episode")
+		if err != nil {
+			return err
+		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		if err := client.AddPlaylistTracks(cmd.Context(), args[0], args[1:], -1); err != nil {
+		if err := client.AddPlaylistTracks(cmd.Context(), playlistID, uris, -1); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Added.")
@@ -99,11 +111,19 @@ var playlistRemoveCmd = &cobra.Command{
 	Short: "Remove tracks from a playlist",
 	Args:  cobra.MinimumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		playlistID, err := spotifyID(args[0], "playlist")
+		if err != nil {
+			return err
+		}
+		uris, err := spotifyURIs(args[1:], "track", "track", "episode")
+		if err != nil {
+			return err
+		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		if err := client.RemovePlaylistTracks(cmd.Context(), args[0], args[1:]); err != nil {
+		if err := client.RemovePlaylistTracks(cmd.Context(), playlistID, uris); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Removed.")
@@ -114,13 +134,21 @@ var playlistRemoveCmd = &cobra.Command{
 var playlistReplaceCmd = &cobra.Command{
 	Use:   "replace <playlist-id> <uri...>",
 	Short: "Replace all tracks in a playlist",
-	Args:  cobra.MinimumNArgs(1),
+	Args:  cobra.MinimumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		playlistID, err := spotifyID(args[0], "playlist")
+		if err != nil {
+			return err
+		}
+		uris, err := spotifyURIs(args[1:], "track", "track", "episode")
+		if err != nil {
+			return err
+		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		if err := client.ReplacePlaylistTracks(cmd.Context(), args[0], args[1:]); err != nil {
+		if err := client.ReplacePlaylistTracks(cmd.Context(), playlistID, uris); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Replaced.")

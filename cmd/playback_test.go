@@ -45,6 +45,39 @@ func TestPlayWithContextURI(t *testing.T) {
 	}
 }
 
+func TestPlayWithSpotifyURL(t *testing.T) {
+	var gotBody map[string]any
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		decodeJSONFixture(t, r, &gotBody)
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "play", "https://open.spotify.com/track/abc?si=test"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	uris, ok := gotBody["uris"].([]any)
+	if !ok || len(uris) != 1 || uris[0] != "spotify:track:abc" {
+		t.Errorf("body = %+v, want normalized track URI", gotBody)
+	}
+}
+
+func TestPlayBareContextID(t *testing.T) {
+	var gotBody map[string]any
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		decodeJSONFixture(t, r, &gotBody)
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "play", "abc", "--type", "album"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if gotBody["context_uri"] != "spotify:album:abc" {
+		t.Errorf("body = %+v, want normalized album context URI", gotBody)
+	}
+}
+
 func TestPlayNoArgs(t *testing.T) {
 	var gotBody map[string]any
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -242,8 +275,9 @@ func TestStatePlaying(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 		writeJSONFixture(t, w, spotify.PlaybackState{
 			IsPlaying:    true,
-			Item:         &spotify.Track{Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}},
-			Device:       spotify.Device{Name: "Phone"},
+			ProgressMs:   123,
+			Item:         &spotify.Track{ID: "t1", Name: "Song", DurationMs: 456, Artists: []spotify.Artist{{Name: "Artist"}}},
+			Device:       spotify.Device{ID: "d1", Name: "Phone", VolumePercent: 42},
 			ShuffleState: true,
 			RepeatState:  "track",
 		})
@@ -254,10 +288,10 @@ func TestStatePlaying(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if !strings.Contains(out, "Playing: Song — Artist") {
+	if !strings.Contains(out, "Playing: spotify:track:t1  Song — Artist") {
 		t.Errorf("output = %q", out)
 	}
-	if !strings.Contains(out, "Device: Phone | Shuffle: true | Repeat: track") {
+	if !strings.Contains(out, "Position: 123/456 ms") || !strings.Contains(out, "Device: Phone (d1) | Volume: 42% | Shuffle: true | Repeat: track") {
 		t.Errorf("output = %q", out)
 	}
 }
