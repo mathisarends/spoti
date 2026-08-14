@@ -100,6 +100,17 @@ func TestLibrarySaveUnsupportedKind(t *testing.T) {
 	}
 }
 
+func TestLibraryListUnsupportedKind(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("API should not be called for an unsupported kind")
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "library", "list", "bogus"); err == nil {
+		t.Error("execute() error = nil, want error for unsupported library item type")
+	}
+}
+
 func TestLibraryRemoveUnsupportedKind(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 		t.Error("API should not be called for an unsupported kind")

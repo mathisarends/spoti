@@ -131,8 +131,10 @@ func TestSeekInvalidPosition(t *testing.T) {
 	})
 	withClient(t, client)
 
-	if _, err := execute(t, "seek", "not-a-number"); err == nil {
-		t.Error("execute() error = nil, want error for invalid position")
+	for _, value := range []string{"not-a-number", "5000abc", "-1"} {
+		if _, err := execute(t, "seek", value); err == nil {
+			t.Errorf("execute(%q) error = nil, want error for invalid position", value)
+		}
 	}
 }
 
@@ -158,8 +160,23 @@ func TestVolumeInvalid(t *testing.T) {
 	})
 	withClient(t, client)
 
-	if _, err := execute(t, "volume", "not-a-number"); err == nil {
-		t.Error("execute() error = nil, want error for invalid volume")
+	for _, value := range []string{"not-a-number", "50%", "-1", "101"} {
+		if _, err := execute(t, "volume", value); err == nil {
+			t.Errorf("execute(%q) error = nil, want error for invalid volume", value)
+		}
+	}
+}
+
+func TestPlaybackEnumsRejectInvalidValues(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("API should not be called for an invalid enum")
+	})
+	withClient(t, client)
+
+	for _, args := range [][]string{{"shuffle", "maybe"}, {"repeat", "all"}} {
+		if _, err := execute(t, args...); err == nil {
+			t.Errorf("execute(%v) error = nil, want validation error", args)
+		}
 	}
 }
 

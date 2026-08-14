@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/mathisarends/spoti/internal/spotify"
@@ -62,7 +63,11 @@ var nextCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return client.Next(cmd.Context(), deviceFlag(cmd))
+		if err := client.Next(cmd.Context(), deviceFlag(cmd)); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Skipped to next track.")
+		return nil
 	},
 }
 
@@ -74,7 +79,11 @@ var prevCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return client.Previous(cmd.Context(), deviceFlag(cmd))
+		if err := client.Previous(cmd.Context(), deviceFlag(cmd)); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Skipped to previous track.")
+		return nil
 	},
 }
 
@@ -87,11 +96,15 @@ var seekCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		var ms int
-		if _, err := fmt.Sscanf(args[0], "%d", &ms); err != nil {
-			return fmt.Errorf("invalid position %q: %w", args[0], err)
+		ms, err := strconv.Atoi(args[0])
+		if err != nil || ms < 0 {
+			return fmt.Errorf("invalid position %q: must be a non-negative integer", args[0])
 		}
-		return client.Seek(cmd.Context(), ms, deviceFlag(cmd))
+		if err := client.Seek(cmd.Context(), ms, deviceFlag(cmd)); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Position set to %d ms.\n", ms)
+		return nil
 	},
 }
 
@@ -104,39 +117,51 @@ var volumeCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		var percent int
-		if _, err := fmt.Sscanf(args[0], "%d", &percent); err != nil {
-			return fmt.Errorf("invalid volume %q: %w", args[0], err)
+		percent, err := strconv.Atoi(args[0])
+		if err != nil || percent < 0 || percent > 100 {
+			return fmt.Errorf("invalid volume %q: must be an integer from 0 to 100", args[0])
 		}
-		return client.SetVolume(cmd.Context(), percent, deviceFlag(cmd))
+		if err := client.SetVolume(cmd.Context(), percent, deviceFlag(cmd)); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Volume set to %d.\n", percent)
+		return nil
 	},
 }
 
 var shuffleCmd = &cobra.Command{
 	Use:       "shuffle <on|off>",
 	Short:     "Toggle shuffle mode",
-	Args:      cobra.ExactArgs(1),
+	Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 	ValidArgs: []string{"on", "off"},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		return client.SetShuffle(cmd.Context(), args[0] == "on", deviceFlag(cmd))
+		if err := client.SetShuffle(cmd.Context(), args[0] == "on", deviceFlag(cmd)); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Shuffle %s.\n", args[0])
+		return nil
 	},
 }
 
 var repeatCmd = &cobra.Command{
 	Use:       "repeat <track|context|off>",
 	Short:     "Set repeat mode",
-	Args:      cobra.ExactArgs(1),
+	Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 	ValidArgs: []string{"track", "context", "off"},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		return client.SetRepeat(cmd.Context(), args[0], deviceFlag(cmd))
+		if err := client.SetRepeat(cmd.Context(), args[0], deviceFlag(cmd)); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Repeat set to %s.\n", args[0])
+		return nil
 	},
 }
 

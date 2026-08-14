@@ -42,7 +42,11 @@ var queueAddCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return client.AddToQueue(cmd.Context(), args[0], deviceFlag(cmd))
+		if err := client.AddToQueue(cmd.Context(), args[0], deviceFlag(cmd)); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Added to queue.")
+		return nil
 	},
 }
 

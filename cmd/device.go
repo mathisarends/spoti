@@ -47,13 +47,17 @@ var deviceTransferCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		play, _ := cmd.Flags().GetBool("play")
-		return client.TransferPlayback(cmd.Context(), args[0], play)
+		noPlay, _ := cmd.Flags().GetBool("no-play")
+		if err := client.TransferPlayback(cmd.Context(), args[0], !noPlay); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Playback transferred to %s.\n", args[0])
+		return nil
 	},
 }
 
 func init() {
-	deviceTransferCmd.Flags().Bool("play", true, "start playback on the target device")
+	deviceTransferCmd.Flags().Bool("no-play", false, "transfer without starting playback")
 	deviceCmd.AddCommand(deviceListCmd, deviceTransferCmd)
 	rootCmd.AddCommand(deviceCmd)
 }

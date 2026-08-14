@@ -14,7 +14,7 @@ var libraryCmd = &cobra.Command{
 var libraryListCmd = &cobra.Command{
 	Use:       "list <tracks|albums|shows|episodes>",
 	Short:     "List saved items",
-	Args:      cobra.ExactArgs(1),
+	Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 	ValidArgs: []string{"tracks", "albums", "shows", "episodes"},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := newClient()
@@ -57,6 +57,8 @@ var libraryListCmd = &cobra.Command{
 			for _, e := range page.Items {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s\n", e.URI, e.Name)
 			}
+		default:
+			return fmt.Errorf("unsupported library item type %q (want tracks|albums|shows|episodes)", args[0])
 		}
 		return nil
 	},

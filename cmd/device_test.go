@@ -48,7 +48,7 @@ func TestDeviceTransfer(t *testing.T) {
 	})
 	withClient(t, client)
 
-	_, err := execute(t, "device", "transfer", "dev1", "--play=false")
+	_, err := execute(t, "device", "transfer", "dev1", "--no-play")
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
