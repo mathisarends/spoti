@@ -113,7 +113,14 @@ func (a *Authenticator) exchangeCode(ctx context.Context, code, verifier string)
 		"client_id":     {a.App.ClientID},
 		"code_verifier": {verifier},
 	}
-	return a.requestToken(ctx, form)
+	tokens, err := a.requestToken(ctx, form)
+	if err != nil {
+		return tokens, err
+	}
+	if err := config.SaveTokens(tokens); err != nil {
+		return tokens, err
+	}
+	return tokens, nil
 }
 
 func (a *Authenticator) refresh(ctx context.Context, refreshToken string) (config.Tokens, error) {
@@ -128,6 +135,9 @@ func (a *Authenticator) refresh(ctx context.Context, refreshToken string) (confi
 	}
 	if tokens.RefreshToken == "" {
 		tokens.RefreshToken = refreshToken
+	}
+	if err := config.SaveTokens(tokens); err != nil {
+		return tokens, err
 	}
 	return tokens, nil
 }
@@ -170,9 +180,6 @@ func (a *Authenticator) requestToken(ctx context.Context, form url.Values) (conf
 		RefreshToken: raw.RefreshToken,
 		ExpiresAt:    time.Now().Unix() + raw.ExpiresIn,
 		Scope:        raw.Scope,
-	}
-	if err := config.SaveTokens(tokens); err != nil {
-		return tokens, err
 	}
 	return tokens, nil
 }
