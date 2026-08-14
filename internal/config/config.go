@@ -1,4 +1,3 @@
-// Package config manages spoti's app credentials and OAuth token cache.
 package config
 
 import (
@@ -15,15 +14,13 @@ const (
 	tokenFile          = "tokens.json"
 )
 
-// App holds the Spotify application credentials the user registered at
-// developer.spotify.com. ClientSecret is optional: PKCE works without it.
+// ClientSecret is optional: PKCE works without it.
 type App struct {
 	ClientID     string `json:"client_id"`
 	ClientSecret string `json:"client_secret,omitempty"`
 	RedirectURI  string `json:"redirect_uri"`
 }
 
-// Tokens holds the cached OAuth token set for the logged-in user.
 type Tokens struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
@@ -31,8 +28,6 @@ type Tokens struct {
 	Scope        string `json:"scope"`
 }
 
-// Dir returns the directory spoti stores its config and token cache in,
-// creating it if necessary.
 func Dir() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
@@ -45,9 +40,7 @@ func Dir() (string, error) {
 	return dir, nil
 }
 
-// LoadApp reads app credentials, preferring environment variables
-// (SPOTI_CLIENT_ID, SPOTI_CLIENT_SECRET, SPOTI_REDIRECT_URI) over the
-// config file, falling back to the default redirect URI.
+// Env vars (SPOTI_CLIENT_ID, SPOTI_CLIENT_SECRET, SPOTI_REDIRECT_URI) win over the config file.
 func LoadApp() (App, error) {
 	app := App{RedirectURI: defaultRedirectURI}
 
@@ -75,7 +68,6 @@ func LoadApp() (App, error) {
 	return app, nil
 }
 
-// SaveApp writes app credentials to the config file.
 func SaveApp(app App) error {
 	dir, err := Dir()
 	if err != nil {
@@ -88,7 +80,6 @@ func SaveApp(app App) error {
 	return os.WriteFile(filepath.Join(dir, configFile), data, 0o600)
 }
 
-// LoadTokens reads the cached token set. It returns an error if none exists.
 func LoadTokens() (Tokens, error) {
 	var t Tokens
 	dir, err := Dir()
@@ -103,7 +94,6 @@ func LoadTokens() (Tokens, error) {
 	return t, err
 }
 
-// SaveTokens writes the token set to the cache.
 func SaveTokens(t Tokens) error {
 	dir, err := Dir()
 	if err != nil {
@@ -116,7 +106,6 @@ func SaveTokens(t Tokens) error {
 	return os.WriteFile(filepath.Join(dir, tokenFile), data, 0o600)
 }
 
-// ClearTokens removes the cached token set (logout).
 func ClearTokens() error {
 	dir, err := Dir()
 	if err != nil {

@@ -10,8 +10,9 @@ import (
 )
 
 var rootCmd = &cobra.Command{
-	Use:   "spoti",
-	Short: "A Spotify CLI backed by the official Web API",
+	Use:          "spoti",
+	Short:        "A Spotify CLI backed by the official Web API",
+	SilenceUsage: true,
 }
 
 func Execute() {
