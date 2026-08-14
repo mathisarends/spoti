@@ -1,0 +1,114 @@
+package cmd
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/mathisarends/spoti/internal/spotify"
+)
+
+func TestPlaylistList(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/me/playlists" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		writeJSONFixture(t, w, spotify.Paging[spotify.Playlist]{Items: []spotify.Playlist{
+			{ID: "p1", Name: "Mix", Tracks: struct {
+				Total int `json:"total"`
+			}{Total: 5}},
+		}})
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "playlist", "list", "--limit", "20")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if !strings.Contains(out, "p1  Mix (5 tracks)") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestPlaylistTracks(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/playlists/p1/tracks" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		writeJSONFixture(t, w, spotify.Paging[spotify.PlaylistTrackItem]{Items: []spotify.PlaylistTrackItem{
+			{Track: spotify.Track{Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}}},
+		}})
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "playlist", "tracks", "p1", "--limit", "50")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if !strings.Contains(out, "1. Song — Artist") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestPlaylistCreate(t *testing.T) {
+	var gotBody map[string]any
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/me":
+			writeJSONFixture(t, w, spotify.User{ID: "user1"})
+		case "/users/user1/playlists":
+			decodeJSONFixture(t, r, &gotBody)
+			writeJSONFixture(t, w, spotify.Playlist{ID: "new-id", Name: "My Mix"})
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "playlist", "create", "My Mix", "--public", "--description", "desc")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if gotBody["name"] != "My Mix" || gotBody["description"] != "desc" || gotBody["public"] != true {
+		t.Errorf("body = %+v", gotBody)
+	}
+	if !strings.Contains(out, "Created My Mix (new-id)") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestPlaylistAddRemoveReplace(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		wantMethod string
+		wantPath   string
+		wantOut    string
+	}{
+		{"add", []string{"playlist", "add", "p1", "spotify:track:1"}, http.MethodPost, "/playlists/p1/tracks", "Added."},
+		{"remove", []string{"playlist", "remove", "p1", "spotify:track:1"}, http.MethodDelete, "/playlists/p1/tracks", "Removed."},
+		{"replace", []string{"playlist", "replace", "p1", "spotify:track:1"}, http.MethodPut, "/playlists/p1/tracks", "Replaced."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotMethod, gotPath string
+			client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+				gotMethod, gotPath = r.Method, r.URL.Path
+				w.WriteHeader(http.StatusOK)
+			})
+			withClient(t, client)
+
+			out, err := execute(t, tt.args...)
+			if err != nil {
+				t.Fatalf("execute() error = %v", err)
+			}
+			if gotMethod != tt.wantMethod || gotPath != tt.wantPath {
+				t.Errorf("got %s %s, want %s %s", gotMethod, gotPath, tt.wantMethod, tt.wantPath)
+			}
+			if !strings.Contains(out, tt.wantOut) {
+				t.Errorf("output = %q, want it to contain %q", out, tt.wantOut)
+			}
+		})
+	}
+}

@@ -33,7 +33,7 @@ var playCmd = &cobra.Command{
 		if err := client.Play(cmd.Context(), opts); err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), "Playing.")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Playing.")
 		return nil
 	},
 }
@@ -49,7 +49,7 @@ var pauseCmd = &cobra.Command{
 		if err := client.Pause(cmd.Context(), deviceFlag(cmd)); err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), "Paused.")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Paused.")
 		return nil
 	},
 }
@@ -153,15 +153,15 @@ var stateCmd = &cobra.Command{
 			return err
 		}
 		if state.Item == nil {
-			fmt.Fprintln(cmd.OutOrStdout(), "Nothing playing.")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Nothing playing.")
 			return nil
 		}
 		status := "Paused"
 		if state.IsPlaying {
 			status = "Playing"
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "%s: %s — %s\n", status, state.Item.Name, artistNames(state.Item.Artists))
-		fmt.Fprintf(cmd.OutOrStdout(), "Device: %s | Shuffle: %v | Repeat: %s\n", state.Device.Name, state.ShuffleState, state.RepeatState)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s — %s\n", status, state.Item.Name, artistNames(state.Item.Artists))
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Device: %s | Shuffle: %v | Repeat: %s\n", state.Device.Name, state.ShuffleState, state.RepeatState)
 		return nil
 	},
 }

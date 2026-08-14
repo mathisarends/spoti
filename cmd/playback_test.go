@@ -1,0 +1,246 @@
+package cmd
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/mathisarends/spoti/internal/spotify"
+)
+
+func TestPlayWithTrackURI(t *testing.T) {
+	var gotBody map[string]any
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		decodeJSONFixture(t, r, &gotBody)
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "play", "spotify:track:1")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	uris, ok := gotBody["uris"].([]any)
+	if !ok || len(uris) != 1 || uris[0] != "spotify:track:1" {
+		t.Errorf("body = %+v, want uris=[spotify:track:1]", gotBody)
+	}
+	if !strings.Contains(out, "Playing.") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestPlayWithContextURI(t *testing.T) {
+	var gotBody map[string]any
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		decodeJSONFixture(t, r, &gotBody)
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "play", "spotify:album:1"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if gotBody["context_uri"] != "spotify:album:1" {
+		t.Errorf("body = %+v, want context_uri=spotify:album:1", gotBody)
+	}
+}
+
+func TestPlayNoArgs(t *testing.T) {
+	var gotBody map[string]any
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		decodeJSONFixture(t, r, &gotBody)
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "play"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if _, ok := gotBody["uris"]; ok {
+		t.Errorf("body = %+v, want no uris", gotBody)
+	}
+	if _, ok := gotBody["context_uri"]; ok {
+		t.Errorf("body = %+v, want no context_uri", gotBody)
+	}
+}
+
+func TestPause(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/me/player/pause" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "pause")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if !strings.Contains(out, "Paused.") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestNextAndPrev(t *testing.T) {
+	tests := []struct {
+		cmd  string
+		path string
+	}{
+		{"next", "/me/player/next"},
+		{"prev", "/me/player/previous"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.cmd, func(t *testing.T) {
+			var gotPath string
+			client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+				gotPath = r.URL.Path
+				w.WriteHeader(http.StatusOK)
+			})
+			withClient(t, client)
+
+			if _, err := execute(t, tt.cmd); err != nil {
+				t.Fatalf("execute() error = %v", err)
+			}
+			if gotPath != tt.path {
+				t.Errorf("path = %q, want %q", gotPath, tt.path)
+			}
+		})
+	}
+}
+
+func TestSeek(t *testing.T) {
+	var gotPos string
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPos = r.URL.Query().Get("position_ms")
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "seek", "1500"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if gotPos != "1500" {
+		t.Errorf("position_ms = %q", gotPos)
+	}
+}
+
+func TestSeekInvalidPosition(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("API should not be called for an invalid position")
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "seek", "not-a-number"); err == nil {
+		t.Error("execute() error = nil, want error for invalid position")
+	}
+}
+
+func TestVolume(t *testing.T) {
+	var gotVolume string
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotVolume = r.URL.Query().Get("volume_percent")
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "volume", "42"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if gotVolume != "42" {
+		t.Errorf("volume_percent = %q", gotVolume)
+	}
+}
+
+func TestVolumeInvalid(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("API should not be called for an invalid volume")
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "volume", "not-a-number"); err == nil {
+		t.Error("execute() error = nil, want error for invalid volume")
+	}
+}
+
+func TestShuffle(t *testing.T) {
+	tests := []struct {
+		arg  string
+		want string
+	}{
+		{"on", "true"},
+		{"off", "false"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.arg, func(t *testing.T) {
+			var gotState string
+			client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+				gotState = r.URL.Query().Get("state")
+				w.WriteHeader(http.StatusOK)
+			})
+			withClient(t, client)
+
+			if _, err := execute(t, "shuffle", tt.arg); err != nil {
+				t.Fatalf("execute() error = %v", err)
+			}
+			if gotState != tt.want {
+				t.Errorf("state = %q, want %q", gotState, tt.want)
+			}
+		})
+	}
+}
+
+func TestRepeat(t *testing.T) {
+	var gotState string
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotState = r.URL.Query().Get("state")
+		w.WriteHeader(http.StatusOK)
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "repeat", "track"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if gotState != "track" {
+		t.Errorf("state = %q", gotState)
+	}
+}
+
+func TestStateNothingPlaying(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSONFixture(t, w, spotify.PlaybackState{})
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "status")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if !strings.Contains(out, "Nothing playing.") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestStatePlaying(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSONFixture(t, w, spotify.PlaybackState{
+			IsPlaying:    true,
+			Item:         &spotify.Track{Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}},
+			Device:       spotify.Device{Name: "Phone"},
+			ShuffleState: true,
+			RepeatState:  "track",
+		})
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "status")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if !strings.Contains(out, "Playing: Song — Artist") {
+		t.Errorf("output = %q", out)
+	}
+	if !strings.Contains(out, "Device: Phone | Shuffle: true | Repeat: track") {
+		t.Errorf("output = %q", out)
+	}
+}

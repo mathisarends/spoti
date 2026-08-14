@@ -37,8 +37,8 @@ var authSetupCmd = &cobra.Command{
 		if err := config.SaveApp(app); err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), "Saved app credentials. Make sure this redirect URI is registered in your Spotify app settings:")
-		fmt.Fprintln(cmd.OutOrStdout(), app.RedirectURI)
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Saved app credentials. Make sure this redirect URI is registered in your Spotify app settings:")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), app.RedirectURI)
 		return nil
 	},
 }
@@ -58,7 +58,7 @@ var authLoginCmd = &cobra.Command{
 		if _, err := auth.Login(ctx); err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), "Logged in.")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Logged in.")
 		return nil
 	},
 }
@@ -69,7 +69,7 @@ var authStatusCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		tokens, err := config.LoadTokens()
 		if err != nil {
-			fmt.Fprintln(cmd.OutOrStdout(), "Not logged in.")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Not logged in.")
 			return nil
 		}
 		client, err := newClient()
@@ -78,11 +78,11 @@ var authStatusCmd = &cobra.Command{
 		}
 		me, err := client.Me(cmd.Context())
 		if err != nil {
-			fmt.Fprintln(cmd.OutOrStdout(), "Logged in, but the cached session is no longer valid. Run `spoti auth login`.")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Logged in, but the cached session is no longer valid. Run `spoti auth login`.")
 			return nil
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Logged in as %s (%s)\n", me.DisplayName, me.ID)
-		fmt.Fprintf(cmd.OutOrStdout(), "Scopes: %s\n", tokens.Scope)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Logged in as %s (%s)\n", me.DisplayName, me.ID)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Scopes: %s\n", tokens.Scope)
 		return nil
 	},
 }
@@ -94,7 +94,7 @@ var authLogoutCmd = &cobra.Command{
 		if err := config.ClearTokens(); err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), "Logged out.")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Logged out.")
 		return nil
 	},
 }
