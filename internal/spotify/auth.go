@@ -1,0 +1,162 @@
+package spotify
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/mathisarends/spoti/internal/config"
+)
+
+const (
+	authURL  = "https://accounts.spotify.com/authorize"
+	tokenURL = "https://accounts.spotify.com/api/token"
+)
+
+type Authenticator struct {
+	App config.App
+}
+
+func NewAuthenticator(app config.App) *Authenticator {
+	return &Authenticator{App: app}
+}
+
+func (a *Authenticator) EnsureToken(ctx context.Context) (string, error) {
+	tokens, err := config.LoadTokens()
+	if err != nil {
+		return "", err
+	}
+	if time.Now().Unix() < tokens.ExpiresAt-60 {
+		return tokens.AccessToken, nil
+	}
+	refreshed, err := a.refresh(ctx, tokens.RefreshToken)
+	if err != nil {
+		return "", err
+	}
+	return refreshed.AccessToken, nil
+}
+
+func (a *Authenticator) Login(ctx context.Context) (config.Tokens, error) {
+	pair, err := newPKCEPair()
+	if err != nil {
+		return config.Tokens{}, err
+	}
+	state, err := randomState()
+	if err != nil {
+		return config.Tokens{}, err
+	}
+
+	redirect, err := url.Parse(a.App.RedirectURI)
+	if err != nil {
+		return config.Tokens{}, fmt.Errorf("invalid redirect URI: %w", err)
+	}
+
+	codeCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	srv := newCallbackServer(redirect, state, codeCh, errCh)
+	if err := srv.Start(); err != nil {
+		return config.Tokens{}, err
+	}
+	defer srv.Shutdown(ctx)
+
+	q := url.Values{
+		"client_id":             {a.App.ClientID},
+		"response_type":         {"code"},
+		"redirect_uri":          {a.App.RedirectURI},
+		"state":                 {state},
+		"scope":                 {strings.Join(Scopes, " ")},
+		"code_challenge_method": {"S256"},
+		"code_challenge":        {pair.Challenge},
+	}
+	consentURL := authURL + "?" + q.Encode()
+
+	fmt.Println("Open this URL to authorize spoti with Spotify:")
+	fmt.Println(consentURL)
+	_ = openBrowser(consentURL)
+
+	select {
+	case code := <-codeCh:
+		return a.exchangeCode(ctx, code, pair.Verifier)
+	case err := <-errCh:
+		return config.Tokens{}, err
+	case <-ctx.Done():
+		return config.Tokens{}, ctx.Err()
+	}
+}
+
+func (a *Authenticator) exchangeCode(ctx context.Context, code, verifier string) (config.Tokens, error) {
+	form := url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"redirect_uri":  {a.App.RedirectURI},
+		"client_id":     {a.App.ClientID},
+		"code_verifier": {verifier},
+	}
+	return a.requestToken(ctx, form)
+}
+
+func (a *Authenticator) refresh(ctx context.Context, refreshToken string) (config.Tokens, error) {
+	form := url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {refreshToken},
+		"client_id":     {a.App.ClientID},
+	}
+	tokens, err := a.requestToken(ctx, form)
+	if err != nil {
+		return tokens, err
+	}
+	if tokens.RefreshToken == "" {
+		tokens.RefreshToken = refreshToken
+	}
+	return tokens, nil
+}
+
+func (a *Authenticator) requestToken(ctx context.Context, form url.Values) (config.Tokens, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return config.Tokens{}, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if a.App.ClientSecret != "" {
+		req.SetBasicAuth(a.App.ClientID, a.App.ClientSecret)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return config.Tokens{}, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return config.Tokens{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return config.Tokens{}, fmt.Errorf("token request failed: %s: %s", resp.Status, string(body))
+	}
+
+	var raw struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+		ExpiresIn    int64  `json:"expires_in"`
+		Scope        string `json:"scope"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return config.Tokens{}, err
+	}
+
+	tokens := config.Tokens{
+		AccessToken:  raw.AccessToken,
+		RefreshToken: raw.RefreshToken,
+		ExpiresAt:    time.Now().Unix() + raw.ExpiresIn,
+		Scope:        raw.Scope,
+	}
+	if err := config.SaveTokens(tokens); err != nil {
+		return tokens, err
+	}
+	return tokens, nil
+}
