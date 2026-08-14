@@ -1,4 +1,6 @@
 /spoti
 /spoti.exe
 *.exe
+*.exe~
 .env
+coverage.out
