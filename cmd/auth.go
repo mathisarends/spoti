@@ -19,23 +19,26 @@ var authSetupCmd = &cobra.Command{
 	Use:   "setup",
 	Short: "Register your Spotify app's client ID/secret and redirect URI",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		clientID, _ := cmd.Flags().GetString("client-id")
-		clientSecret, _ := cmd.Flags().GetString("client-secret")
-		redirectURI, _ := cmd.Flags().GetString("redirect-uri")
+		app, _ := config.LoadApp()
 
-		if clientID == "" {
+		if v, _ := cmd.Flags().GetString("client-id"); v != "" {
+			app.ClientID = v
+		}
+		if v, _ := cmd.Flags().GetString("client-secret"); v != "" {
+			app.ClientSecret = v
+		}
+		if v, _ := cmd.Flags().GetString("redirect-uri"); v != "" {
+			app.RedirectURI = v
+		}
+
+		if app.ClientID == "" {
 			return fmt.Errorf("--client-id is required (create an app at https://developer.spotify.com/dashboard)")
 		}
-		if redirectURI == "" {
-			redirectURI = "http://127.0.0.1:8888/callback"
-		}
-
-		app := config.App{ClientID: clientID, ClientSecret: clientSecret, RedirectURI: redirectURI}
 		if err := config.SaveApp(app); err != nil {
 			return err
 		}
 		fmt.Println("Saved app credentials. Make sure this redirect URI is registered in your Spotify app settings:")
-		fmt.Println(redirectURI)
+		fmt.Println(app.RedirectURI)
 		return nil
 	},
 }
