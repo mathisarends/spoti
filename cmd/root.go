@@ -1,0 +1,30 @@
+package cmd
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/mathisarends/spoti/internal/config"
+	"github.com/mathisarends/spoti/internal/spotify"
+	"github.com/spf13/cobra"
+)
+
+var rootCmd = &cobra.Command{
+	Use:   "spoti",
+	Short: "A Spotify CLI backed by the official Web API",
+}
+
+func Execute() {
+	if err := rootCmd.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func newClient() (*spotify.Client, error) {
+	app, err := config.LoadApp()
+	if err != nil {
+		return nil, err
+	}
+	return spotify.NewClient(app), nil
+}
