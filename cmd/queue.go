@@ -1,0 +1,53 @@
+package cmd
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+)
+
+var queueCmd = &cobra.Command{
+	Use:   "queue",
+	Short: "Manage the playback queue",
+}
+
+var queueShowCmd = &cobra.Command{
+	Use:   "show",
+	Short: "Show the current playback queue",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, err := newClient()
+		if err != nil {
+			return err
+		}
+		q, err := client.Queue(cmd.Context())
+		if err != nil {
+			return err
+		}
+		if q.CurrentlyPlaying != nil {
+			fmt.Printf("Now playing: %s — %s\n", q.CurrentlyPlaying.Name, artistNames(q.CurrentlyPlaying.Artists))
+		}
+		for i, t := range q.Queue {
+			fmt.Printf("%d. %s — %s\n", i+1, t.Name, artistNames(t.Artists))
+		}
+		return nil
+	},
+}
+
+var queueAddCmd = &cobra.Command{
+	Use:   "add <uri>",
+	Short: "Add a track or episode to the queue",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, err := newClient()
+		if err != nil {
+			return err
+		}
+		return client.AddToQueue(cmd.Context(), args[0], deviceFlag(cmd))
+	},
+}
+
+func init() {
+	queueAddCmd.Flags().String("device", "", "target device ID")
+	queueCmd.AddCommand(queueShowCmd, queueAddCmd)
+	rootCmd.AddCommand(queueCmd)
+}
