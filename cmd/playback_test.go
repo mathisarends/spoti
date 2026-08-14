@@ -140,35 +140,37 @@ func TestPause(t *testing.T) {
 }
 
 func TestPlayAndPauseAreIdempotent(t *testing.T) {
-	tests := []struct {
-		name  string
-		args  []string
-		state spotify.PlaybackState
-		want  string
-	}{
-		{"play", []string{"play"}, spotify.PlaybackState{IsPlaying: true}, "Already playing."},
-		{"play same track", []string{"play", "t1"}, spotify.PlaybackState{IsPlaying: true, Item: &spotify.Track{ID: "t1"}}, "Already playing."},
-		{"pause", []string{"pause"}, spotify.PlaybackState{IsPlaying: false}, "Already paused."},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet {
-					t.Errorf("unexpected mutation %s %s", r.Method, r.URL.Path)
-				}
-				writeJSONFixture(t, w, tt.state)
-			})
-			withClient(t, client)
-
-			out, err := execute(t, tt.args...)
-			if err != nil {
-				t.Fatalf("execute() error = %v", err)
+	t.Run("play", func(t *testing.T) {
+		client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Errorf("unexpected mutation %s %s", r.Method, r.URL.Path)
 			}
-			if !strings.Contains(out, tt.want) {
-				t.Errorf("output = %q, want %q", out, tt.want)
-			}
+			writeJSONFixture(t, w, spotify.PlaybackState{IsPlaying: true})
 		})
-	}
+		withClient(t, client)
+
+		out, err := execute(t, "play")
+		if err != nil || !strings.Contains(out, "Already playing.") {
+			t.Errorf("output = %q, error = %v", out, err)
+		}
+	})
+
+	t.Run("pause", func(t *testing.T) {
+		client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPut {
+				w.WriteHeader(http.StatusForbidden)
+				writeJSONFixture(t, w, map[string]any{"error": map[string]any{"message": "Restriction violated"}})
+				return
+			}
+			writeJSONFixture(t, w, spotify.PlaybackState{IsPlaying: false})
+		})
+		withClient(t, client)
+
+		out, err := execute(t, "pause")
+		if err != nil || !strings.Contains(out, "Already paused.") {
+			t.Errorf("output = %q, error = %v", out, err)
+		}
+	})
 }
 
 func TestNextAndPrev(t *testing.T) {

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -38,22 +39,25 @@ var playCmd = &cobra.Command{
 			}
 			requestedURI = ref.URI
 		}
-		state, err := client.PlaybackState(cmd.Context())
-		if err != nil {
-			return err
-		}
-		alreadyPlaying := state.IsPlaying && requestedURI == ""
-		if state.IsPlaying && state.Item != nil && requestedURI == outputURI("track", state.Item.ID, state.Item.URI) {
-			alreadyPlaying = true
-		}
-		if state.IsPlaying && state.Context != nil && requestedURI == state.Context.URI {
-			alreadyPlaying = true
-		}
-		if alreadyPlaying {
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Already playing.")
-			return nil
+		if requestedURI == "" {
+			state, err := client.PlaybackState(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if state.IsPlaying {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Already playing.")
+				return nil
+			}
 		}
 		if err := client.Play(cmd.Context(), opts); err != nil {
+			if isRestrictionViolation(err) {
+				state, stateErr := client.PlaybackState(cmd.Context())
+				if stateErr == nil && state.IsPlaying {
+					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Already playing.")
+					return nil
+				}
+				return fmt.Errorf("cannot start playback: Spotify restricted this command on the selected device")
+			}
 			return err
 		}
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Playing.")
@@ -69,15 +73,15 @@ var pauseCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		state, err := client.PlaybackState(cmd.Context())
-		if err != nil {
-			return err
-		}
-		if !state.IsPlaying {
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Already paused.")
-			return nil
-		}
 		if err := client.Pause(cmd.Context(), deviceFlag(cmd)); err != nil {
+			if isRestrictionViolation(err) {
+				state, stateErr := client.PlaybackState(cmd.Context())
+				if stateErr == nil && !state.IsPlaying {
+					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Already paused.")
+					return nil
+				}
+				return fmt.Errorf("cannot pause playback: Spotify restricted this command on the selected device")
+			}
 			return err
 		}
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Paused.")
@@ -231,6 +235,11 @@ func artistNames(artists []spotify.Artist) string {
 		names[i] = a.Name
 	}
 	return strings.Join(names, ", ")
+}
+
+func isRestrictionViolation(err error) bool {
+	var apiErr *spotify.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == 403 && strings.Contains(strings.ToLower(apiErr.Message), "restriction")
 }
 
 func init() {
