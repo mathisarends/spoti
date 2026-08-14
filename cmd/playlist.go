@@ -155,7 +155,8 @@ var playlistRemoveCmd = &cobra.Command{
 
 func countPlaylistItems(ctx context.Context, client interface {
 	PlaylistTracks(context.Context, string, int, int) (*spotify.Paging[spotify.PlaylistTrackItem], error)
-}, playlistID string, uris []string) (int, error) {
+}, playlistID string, uris []string,
+) (int, error) {
 	wanted := make(map[string]struct{}, len(uris))
 	for _, uri := range uris {
 		wanted[uri] = struct{}{}
