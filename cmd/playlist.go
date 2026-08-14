@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 
+	"github.com/mathisarends/spoti/internal/spotify"
 	"github.com/spf13/cobra"
 )
 
@@ -15,18 +17,25 @@ var playlistListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List your playlists",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		limit, offset, err := pageValues(cmd)
+		if err != nil {
+			return err
+		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		limit, _ := cmd.Flags().GetInt("limit")
-		page, err := client.UserPlaylists(cmd.Context(), limit, 0)
+		page, err := client.UserPlaylists(cmd.Context(), limit, offset)
 		if err != nil {
+			return err
+		}
+		if written, err := writeJSON(cmd, page); written || err != nil {
 			return err
 		}
 		for _, p := range page.Items {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s (%d tracks)\n", outputURI("playlist", p.ID, p.URI), p.Name, p.Tracks.Total)
 		}
+		reportEmpty(cmd, len(page.Items))
 		return nil
 	},
 }
@@ -40,18 +49,25 @@ var playlistTracksCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		limit, offset, err := pageValues(cmd)
+		if err != nil {
+			return err
+		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		limit, _ := cmd.Flags().GetInt("limit")
-		page, err := client.PlaylistTracks(cmd.Context(), playlistID, limit, 0)
+		page, err := client.PlaylistTracks(cmd.Context(), playlistID, limit, offset)
 		if err != nil {
+			return err
+		}
+		if written, err := writeJSON(cmd, page); written || err != nil {
 			return err
 		}
 		for i, item := range page.Items {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s  %s — %s\n", i+1, outputURI("track", item.Track.ID, item.Track.URI), item.Track.Name, artistNames(item.Track.Artists))
 		}
+		reportEmpty(cmd, len(page.Items))
 		return nil
 	},
 }
@@ -123,12 +139,43 @@ var playlistRemoveCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if err := client.RemovePlaylistTracks(cmd.Context(), playlistID, uris); err != nil {
+		removed, err := countPlaylistItems(cmd.Context(), client, playlistID, uris)
+		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Removed.")
+		if removed > 0 {
+			if err := client.RemovePlaylistTracks(cmd.Context(), playlistID, uris); err != nil {
+				return err
+			}
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Removed %d occurrence(s) for %d requested item(s).\n", removed, len(uris))
 		return nil
 	},
+}
+
+func countPlaylistItems(ctx context.Context, client interface {
+	PlaylistTracks(context.Context, string, int, int) (*spotify.Paging[spotify.PlaylistTrackItem], error)
+}, playlistID string, uris []string) (int, error) {
+	wanted := make(map[string]struct{}, len(uris))
+	for _, uri := range uris {
+		wanted[uri] = struct{}{}
+	}
+	count := 0
+	for offset := 0; ; {
+		page, err := client.PlaylistTracks(ctx, playlistID, 50, offset)
+		if err != nil {
+			return 0, err
+		}
+		for _, item := range page.Items {
+			if _, ok := wanted[outputURI("track", item.Track.ID, item.Track.URI)]; ok {
+				count++
+			}
+		}
+		offset += len(page.Items)
+		if len(page.Items) == 0 || offset >= page.Total {
+			return count, nil
+		}
+	}
 }
 
 var playlistReplaceCmd = &cobra.Command{
@@ -156,12 +203,38 @@ var playlistReplaceCmd = &cobra.Command{
 	},
 }
 
+var playlistDeleteCmd = &cobra.Command{
+	Use:   "delete <playlist-id>",
+	Short: "Delete an owned playlist or unfollow another playlist",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		yes, _ := cmd.Flags().GetBool("yes")
+		if !yes {
+			return fmt.Errorf("refusing to delete playlist without --yes")
+		}
+		playlistID, err := spotifyID(args[0], "playlist")
+		if err != nil {
+			return err
+		}
+		client, err := newClient()
+		if err != nil {
+			return err
+		}
+		if err := client.UnfollowPlaylist(cmd.Context(), playlistID); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Deleted or unfollowed spotify:playlist:%s.\n", playlistID)
+		return nil
+	},
+}
+
 func init() {
-	playlistListCmd.Flags().Int("limit", 20, "max results")
-	playlistTracksCmd.Flags().Int("limit", 50, "max results")
+	addPageFlags(playlistListCmd, 20)
+	addPageFlags(playlistTracksCmd, 50)
 	playlistCreateCmd.Flags().Bool("public", false, "make the playlist public")
 	playlistCreateCmd.Flags().String("description", "", "playlist description")
+	playlistDeleteCmd.Flags().Bool("yes", false, "confirm playlist deletion or unfollow")
 
-	playlistCmd.AddCommand(playlistListCmd, playlistTracksCmd, playlistCreateCmd, playlistAddCmd, playlistRemoveCmd, playlistReplaceCmd)
+	playlistCmd.AddCommand(playlistListCmd, playlistTracksCmd, playlistCreateCmd, playlistAddCmd, playlistRemoveCmd, playlistReplaceCmd, playlistDeleteCmd)
 	rootCmd.AddCommand(playlistCmd)
 }

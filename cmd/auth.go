@@ -69,6 +69,9 @@ var authStatusCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		tokens, err := config.LoadTokens()
 		if err != nil {
+			if written, err := writeJSON(cmd, map[string]any{"logged_in": false, "session_valid": false}); written || err != nil {
+				return err
+			}
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Not logged in.")
 			return nil
 		}
@@ -78,8 +81,14 @@ var authStatusCmd = &cobra.Command{
 		}
 		me, err := client.Me(cmd.Context())
 		if err != nil {
+			if written, err := writeJSON(cmd, map[string]any{"logged_in": true, "session_valid": false, "scopes": tokens.Scope}); written || err != nil {
+				return err
+			}
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Logged in, but the cached session is no longer valid. Run `spoti auth login`.")
 			return nil
+		}
+		if written, err := writeJSON(cmd, map[string]any{"logged_in": true, "session_valid": true, "user": me, "scopes": tokens.Scope}); written || err != nil {
+			return err
 		}
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Logged in as %s (%s)\n", me.DisplayName, me.ID)
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Scopes: %s\n", tokens.Scope)

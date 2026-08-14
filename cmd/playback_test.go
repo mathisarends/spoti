@@ -11,6 +11,10 @@ import (
 func TestPlayWithTrackURI(t *testing.T) {
 	var gotBody map[string]any
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSONFixture(t, w, spotify.PlaybackState{})
+			return
+		}
 		decodeJSONFixture(t, r, &gotBody)
 		w.WriteHeader(http.StatusOK)
 	})
@@ -32,6 +36,10 @@ func TestPlayWithTrackURI(t *testing.T) {
 func TestPlayWithContextURI(t *testing.T) {
 	var gotBody map[string]any
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSONFixture(t, w, spotify.PlaybackState{})
+			return
+		}
 		decodeJSONFixture(t, r, &gotBody)
 		w.WriteHeader(http.StatusOK)
 	})
@@ -48,6 +56,10 @@ func TestPlayWithContextURI(t *testing.T) {
 func TestPlayWithSpotifyURL(t *testing.T) {
 	var gotBody map[string]any
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSONFixture(t, w, spotify.PlaybackState{})
+			return
+		}
 		decodeJSONFixture(t, r, &gotBody)
 		w.WriteHeader(http.StatusOK)
 	})
@@ -65,6 +77,10 @@ func TestPlayWithSpotifyURL(t *testing.T) {
 func TestPlayBareContextID(t *testing.T) {
 	var gotBody map[string]any
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSONFixture(t, w, spotify.PlaybackState{})
+			return
+		}
 		decodeJSONFixture(t, r, &gotBody)
 		w.WriteHeader(http.StatusOK)
 	})
@@ -81,6 +97,10 @@ func TestPlayBareContextID(t *testing.T) {
 func TestPlayNoArgs(t *testing.T) {
 	var gotBody map[string]any
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSONFixture(t, w, spotify.PlaybackState{})
+			return
+		}
 		decodeJSONFixture(t, r, &gotBody)
 		w.WriteHeader(http.StatusOK)
 	})
@@ -99,6 +119,10 @@ func TestPlayNoArgs(t *testing.T) {
 
 func TestPause(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSONFixture(t, w, spotify.PlaybackState{IsPlaying: true})
+			return
+		}
 		if r.URL.Path != "/me/player/pause" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
@@ -112,6 +136,38 @@ func TestPause(t *testing.T) {
 	}
 	if !strings.Contains(out, "Paused.") {
 		t.Errorf("output = %q", out)
+	}
+}
+
+func TestPlayAndPauseAreIdempotent(t *testing.T) {
+	tests := []struct {
+		name  string
+		args  []string
+		state spotify.PlaybackState
+		want  string
+	}{
+		{"play", []string{"play"}, spotify.PlaybackState{IsPlaying: true}, "Already playing."},
+		{"play same track", []string{"play", "t1"}, spotify.PlaybackState{IsPlaying: true, Item: &spotify.Track{ID: "t1"}}, "Already playing."},
+		{"pause", []string{"pause"}, spotify.PlaybackState{IsPlaying: false}, "Already paused."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("unexpected mutation %s %s", r.Method, r.URL.Path)
+				}
+				writeJSONFixture(t, w, tt.state)
+			})
+			withClient(t, client)
+
+			out, err := execute(t, tt.args...)
+			if err != nil {
+				t.Fatalf("execute() error = %v", err)
+			}
+			if !strings.Contains(out, tt.want) {
+				t.Errorf("output = %q, want %q", out, tt.want)
+			}
+		})
 	}
 }
 

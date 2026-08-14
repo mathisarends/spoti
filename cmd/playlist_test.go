@@ -86,7 +86,7 @@ func TestPlaylistAddRemoveReplace(t *testing.T) {
 		wantOut    string
 	}{
 		{"add", []string{"playlist", "add", "p1", "spotify:track:1"}, http.MethodPost, "/playlists/p1/tracks", "Added."},
-		{"remove", []string{"playlist", "remove", "p1", "spotify:track:1"}, http.MethodDelete, "/playlists/p1/tracks", "Removed."},
+		{"remove", []string{"playlist", "remove", "p1", "spotify:track:1"}, http.MethodDelete, "/playlists/p1/tracks", "Removed 1 occurrence(s)"},
 		{"replace", []string{"playlist", "replace", "p1", "spotify:track:1"}, http.MethodPut, "/playlists/p1/tracks", "Replaced."},
 	}
 
@@ -95,6 +95,13 @@ func TestPlaylistAddRemoveReplace(t *testing.T) {
 			var gotMethod, gotPath string
 			client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 				gotMethod, gotPath = r.Method, r.URL.Path
+				if tt.name == "remove" && r.Method == http.MethodGet {
+					writeJSONFixture(t, w, spotify.Paging[spotify.PlaylistTrackItem]{
+						Items: []spotify.PlaylistTrackItem{{Track: spotify.Track{URI: "spotify:track:1"}}},
+						Total: 1,
+					})
+					return
+				}
 				w.WriteHeader(http.StatusOK)
 			})
 			withClient(t, client)
@@ -121,5 +128,78 @@ func TestPlaylistReplaceRequiresAtLeastOneItem(t *testing.T) {
 
 	if _, err := execute(t, "playlist", "replace", "p1"); err == nil {
 		t.Error("execute() error = nil, want missing item error")
+	}
+}
+
+func TestPlaylistRemoveReportsActualOccurrences(t *testing.T) {
+	deleteCalls := 0
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSONFixture(t, w, spotify.Paging[spotify.PlaylistTrackItem]{
+				Items: []spotify.PlaylistTrackItem{
+					{Track: spotify.Track{URI: "spotify:track:t1"}},
+					{Track: spotify.Track{URI: "spotify:track:t1"}},
+					{Track: spotify.Track{URI: "spotify:track:other"}},
+				},
+				Total: 3,
+			})
+			return
+		}
+		deleteCalls++
+		w.WriteHeader(http.StatusNoContent)
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "playlist", "remove", "p1", "t1")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if !strings.Contains(out, "Removed 2 occurrence(s) for 1 requested item(s).") || deleteCalls != 1 {
+		t.Errorf("output = %q, deleteCalls = %d", out, deleteCalls)
+	}
+}
+
+func TestPlaylistRemoveMissingItemIsNoOp(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected mutation %s", r.Method)
+		}
+		writeJSONFixture(t, w, spotify.Paging[spotify.PlaylistTrackItem]{})
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "playlist", "remove", "p1", "missing")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if !strings.Contains(out, "Removed 0 occurrence(s)") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestPlaylistDeleteRequiresConfirmation(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("API should not be called without --yes")
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "playlist", "delete", "p1"); err == nil {
+		t.Error("execute() error = nil, want confirmation error")
+	}
+}
+
+func TestPlaylistDelete(t *testing.T) {
+	var gotMethod, gotPath string
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "playlist", "delete", "spotify:playlist:p1", "--yes"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if gotMethod != http.MethodDelete || gotPath != "/playlists/p1/followers" {
+		t.Errorf("got %s %s", gotMethod, gotPath)
 	}
 }

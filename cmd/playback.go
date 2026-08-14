@@ -24,6 +24,7 @@ var playCmd = &cobra.Command{
 			return err
 		}
 		opts := spotify.PlayOptions{DeviceID: deviceFlag(cmd)}
+		requestedURI := ""
 		if len(args) > 0 {
 			defaultKind, _ := cmd.Flags().GetString("type")
 			ref, err := parseSpotifyRef(args[0], defaultKind, "track", "episode", "album", "artist", "playlist", "show")
@@ -35,6 +36,22 @@ var playCmd = &cobra.Command{
 			} else {
 				opts.ContextURI = ref.URI
 			}
+			requestedURI = ref.URI
+		}
+		state, err := client.PlaybackState(cmd.Context())
+		if err != nil {
+			return err
+		}
+		alreadyPlaying := state.IsPlaying && requestedURI == ""
+		if state.IsPlaying && state.Item != nil && requestedURI == outputURI("track", state.Item.ID, state.Item.URI) {
+			alreadyPlaying = true
+		}
+		if state.IsPlaying && state.Context != nil && requestedURI == state.Context.URI {
+			alreadyPlaying = true
+		}
+		if alreadyPlaying {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Already playing.")
+			return nil
 		}
 		if err := client.Play(cmd.Context(), opts); err != nil {
 			return err
@@ -51,6 +68,14 @@ var pauseCmd = &cobra.Command{
 		client, err := newClient()
 		if err != nil {
 			return err
+		}
+		state, err := client.PlaybackState(cmd.Context())
+		if err != nil {
+			return err
+		}
+		if !state.IsPlaying {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Already paused.")
+			return nil
 		}
 		if err := client.Pause(cmd.Context(), deviceFlag(cmd)); err != nil {
 			return err
@@ -180,6 +205,9 @@ var stateCmd = &cobra.Command{
 		}
 		state, err := client.PlaybackState(cmd.Context())
 		if err != nil {
+			return err
+		}
+		if written, err := writeJSON(cmd, state); written || err != nil {
 			return err
 		}
 		if state.Item == nil {

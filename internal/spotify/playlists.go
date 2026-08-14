@@ -55,6 +55,10 @@ func (c *Client) RemovePlaylistTracks(ctx context.Context, playlistID string, ur
 	return c.delete(ctx, "/playlists/"+playlistID+"/tracks", nil, map[string]any{"tracks": tracks})
 }
 
+func (c *Client) UnfollowPlaylist(ctx context.Context, playlistID string) error {
+	return c.delete(ctx, "/playlists/"+playlistID+"/followers", nil, nil)
+}
+
 func (c *Client) ReorderPlaylistTracks(ctx context.Context, playlistID string, rangeStart, insertBefore, rangeLength int) error {
 	return c.put(ctx, "/playlists/"+playlistID+"/tracks", nil, map[string]any{
 		"range_start":   rangeStart,

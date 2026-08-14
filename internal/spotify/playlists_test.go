@@ -156,3 +156,16 @@ func TestReorderPlaylistTracks(t *testing.T) {
 		t.Fatalf("ReorderPlaylistTracks() error = %v", err)
 	}
 }
+
+func TestUnfollowPlaylist(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/playlists/p1/followers" {
+			t.Errorf("got %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	if err := client.UnfollowPlaylist(context.Background(), "p1"); err != nil {
+		t.Fatalf("UnfollowPlaylist() error = %v", err)
+	}
+}

@@ -23,6 +23,9 @@ var deviceListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if written, err := writeJSON(cmd, devices); written || err != nil {
+			return err
+		}
 		if len(devices) == 0 {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No devices found.")
 			return nil

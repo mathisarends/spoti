@@ -31,11 +31,17 @@ var infoCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
+			if written, err := writeJSON(cmd, t); written || err != nil {
+				return err
+			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s — %s\n", outputURI("track", t.ID, t.URI), t.Name, artistNames(t.Artists))
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Album: %s | Released: %s | Duration: %d ms | Popularity: %d | Explicit: %v\n", t.Album.Name, t.Album.ReleaseDate, t.DurationMs, t.Popularity, t.Explicit)
 		case "album":
 			a, err := client.GetAlbum(ctx, id)
 			if err != nil {
+				return err
+			}
+			if written, err := writeJSON(cmd, a); written || err != nil {
 				return err
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s — %s (%s)\n", outputURI("album", a.ID, a.URI), a.Name, artistNames(a.Artists), a.ReleaseDate)
@@ -44,10 +50,16 @@ var infoCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
+			if written, err := writeJSON(cmd, a); written || err != nil {
+				return err
+			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s\n", outputURI("artist", a.ID, a.URI), a.Name)
 		case "playlist":
 			p, err := client.GetPlaylist(ctx, id)
 			if err != nil {
+				return err
+			}
+			if written, err := writeJSON(cmd, p); written || err != nil {
 				return err
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s by %s (%d tracks)\n", outputURI("playlist", p.ID, p.URI), p.Name, p.Owner.DisplayName, p.Tracks.Total)
@@ -56,10 +68,16 @@ var infoCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
+			if written, err := writeJSON(cmd, s); written || err != nil {
+				return err
+			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s — %s\n", outputURI("show", s.ID, s.URI), s.Name, s.Publisher)
 		case "episode":
 			e, err := client.GetEpisode(ctx, id)
 			if err != nil {
+				return err
+			}
+			if written, err := writeJSON(cmd, e); written || err != nil {
 				return err
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s  %s\n", outputURI("episode", e.ID, e.URI), e.Name)

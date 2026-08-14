@@ -90,6 +90,9 @@ type PlaybackState struct {
 	Device       Device `json:"device"`
 	ShuffleState bool   `json:"shuffle_state"`
 	RepeatState  string `json:"repeat_state"`
+	Context      *struct {
+		URI string `json:"uri"`
+	} `json:"context"`
 }
 
 type QueueResponse struct {
