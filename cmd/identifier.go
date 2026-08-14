@@ -15,7 +15,7 @@ type spotifyRef struct {
 func parseSpotifyRef(value, defaultKind string, allowedKinds ...string) (spotifyRef, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return spotifyRef{}, fmt.Errorf("Spotify identifier must not be empty")
+		return spotifyRef{}, fmt.Errorf("spotify identifier must not be empty")
 	}
 
 	kind, id := defaultKind, value
@@ -43,7 +43,7 @@ func parseSpotifyRef(value, defaultKind string, allowedKinds ...string) (spotify
 		return spotifyRef{}, fmt.Errorf("invalid Spotify identifier %q", value)
 	}
 	if !contains(allowedKinds, kind) {
-		return spotifyRef{}, fmt.Errorf("Spotify identifier %q has type %q (want %s)", value, kind, strings.Join(allowedKinds, "|"))
+		return spotifyRef{}, fmt.Errorf("spotify identifier %q has type %q (want %s)", value, kind, strings.Join(allowedKinds, "|"))
 	}
 	return spotifyRef{Kind: kind, ID: id, URI: "spotify:" + kind + ":" + id}, nil
 }

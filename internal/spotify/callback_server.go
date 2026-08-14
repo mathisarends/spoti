@@ -33,7 +33,7 @@ func (cs *callbackServer) handle(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
 	if errParam := q.Get("error"); errParam != "" {
-		fmt.Fprintf(w, "Authorization failed: %s. You can close this tab.", errParam)
+		_, _ = fmt.Fprintf(w, "Authorization failed: %s. You can close this tab.", errParam)
 		cs.errCh <- fmt.Errorf("spotify authorization failed: %s", errParam)
 		return
 	}
@@ -43,7 +43,7 @@ func (cs *callbackServer) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fmt.Fprint(w, "Authorization complete. You can close this tab and return to the terminal.")
+	_, _ = fmt.Fprint(w, "Authorization complete. You can close this tab and return to the terminal.")
 	cs.codeCh <- q.Get("code")
 }
 
@@ -52,7 +52,7 @@ func (cs *callbackServer) Start() error {
 	if err != nil {
 		return fmt.Errorf("could not start OAuth callback server on %s: %w", cs.addr, err)
 	}
-	go cs.srv.Serve(ln)
+	go func() { _ = cs.srv.Serve(ln) }()
 	return nil
 }
 

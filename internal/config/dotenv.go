@@ -14,7 +14,7 @@ func loadDotEnv() {
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
@@ -29,7 +29,7 @@ func loadDotEnv() {
 		key = strings.TrimSpace(key)
 		value = strings.Trim(strings.TrimSpace(value), `"'`)
 		if _, set := os.LookupEnv(key); !set {
-			os.Setenv(key, value)
+			_ = os.Setenv(key, value)
 		}
 	}
 	_ = scanner.Err()
