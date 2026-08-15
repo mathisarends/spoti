@@ -34,19 +34,110 @@ API coverage follows [spotifyify](https://github.com/mathisarends/spotifyify).
 
 ## Commands
 
-| Group      | Commands                                                              |
-| ---------- | ---------------------------------------------------------------------- |
-| `auth`     | `setup`, `login`, `status`, `logout`                                   |
-| `search`   | `search <track\|album\|artist\|playlist\|show\|episode> <query>`       |
-| `info`     | `info <track\|album\|artist\|playlist\|show\|episode> <id>`            |
-| playback   | `play`, `pause`, `next`, `prev`, `seek`, `volume`, `shuffle`, `repeat`, `status` |
-| `queue`    | `show`, `add`                                                          |
-| `library`  | `list`, `save`, `remove`                                               |
-| `playlist` | `list`, `tracks`, `create`, `add`, `remove`, `replace`, `delete`       |
-| `user`     | `me`, `top-tracks`, `top-artists`, `history`                           |
-| `device`   | `list`, `transfer`                                                     |
+| Group      | Commands                                                                          |
+| ---------- | ---------------------------------------------------------------------------------- |
+| `auth`     | `setup`, `login`, `status`, `logout`                                               |
+| `search`   | `search <track\|album\|artist\|playlist\|show\|episode> <query>`                   |
+| `info`     | `info <track\|album\|artist\|playlist\|show\|episode> <id>`                        |
+| playback   | `play`, `pause`, `next`, `prev`, `seek`, `volume`, `shuffle`, `repeat`, `status`    |
+| `queue`    | `show`, `add`                                                                      |
+| `library`  | `list`, `save`, `remove`                                                            |
+| `playlist` | `list`, `tracks`, `create`, `add`, `remove`, `replace`, `delete`                   |
+| `user`     | `me`, `top-tracks`, `top-artists`, `history`                                       |
+| `device`   | `list`, `transfer`                                                                 |
 
-Run `spoti <command> --help` for flags on any command.
+Run `spoti <command> --help` for flags on any command. The playback commands
+(`play`, `pause`, `next`, `prev`, `seek`, `volume`, `shuffle`, `repeat`,
+`status`) are top-level — there is no `spoti playback` parent command.
+
+The global `--json` flag is available on every command.
+
+### `auth` — authentication
+
+| Command | Args | Flags | Notes |
+| --- | --- | --- | --- |
+| `auth setup` | — | `--client-id`, `--client-secret`, `--redirect-uri` | Persists app credentials to the config dir; `--client-id` is required unless already saved or set via `SPOTI_CLIENT_ID`. |
+| `auth login` | — | — | Opens the OAuth consent screen and captures the redirect on a local server (3 min timeout). |
+| `auth status` | — | — | Prints login state and granted scopes; also validates the cached session against the API. |
+| `auth logout` | — | — | Clears cached tokens. |
+
+### `search` — search the catalog
+
+```
+spoti search <track|album|artist|playlist|show|episode> <query...> [--limit 1-50] [--offset N]
+```
+
+Multi-word queries don't need quoting — trailing args are joined with spaces.
+Default `--limit` is 10.
+
+### `info` — fetch a single item
+
+```
+spoti info <track|album|artist|playlist|show|episode> <id>
+```
+
+`<id>` accepts a bare ID, `spotify:<type>:<id>` URI, or an `open.spotify.com`
+URL.
+
+### Playback
+
+| Command | Args | Flags | Notes |
+| --- | --- | --- | --- |
+| `play` | `[uri]` | `--type` (default `track`), `--device` | With no arg, resumes playback (no-op if already playing). A track/episode URI is queued directly; album/artist/playlist/show URIs start context playback. A bare ID needs `--type` to disambiguate. |
+| `pause` | — | `--device` | No-op if already paused. |
+| `next` | — | `--device` | Skip to next track. |
+| `prev` | — | `--device` | Skip to previous track. |
+| `seek <ms>` | position in ms | `--device` | `<ms>` must be a non-negative integer. |
+| `volume <0-100>` | percent | `--device` | |
+| `shuffle <on\|off>` | — | `--device` | |
+| `repeat <track\|context\|off>` | — | `--device` | |
+| `status` | — | — | Shows current track, position, device, volume, shuffle, and repeat state. |
+
+`--device` targets a device ID from `spoti device list`; omitted, it uses
+whatever device Spotify considers active.
+
+### `queue` — playback queue
+
+| Command | Args | Flags | Notes |
+| --- | --- | --- | --- |
+| `queue show` | — | `--limit` (default 20, 1-50) | Shows the currently playing item plus the upcoming queue. |
+| `queue add <uri>` | track/episode id, URI, or URL | `--device` | |
+
+### `library` — saved items
+
+| Command | Args | Flags | Notes |
+| --- | --- | --- | --- |
+| `library list <tracks\|albums\|shows\|episodes>` | — | `--limit` (default 20), `--offset` | |
+| `library save <tracks\|albums> <id...>` | one or more ids | — | |
+| `library remove <tracks\|albums> <id...>` | one or more ids | — | |
+
+### `playlist` — create and modify playlists
+
+| Command | Args | Flags | Notes |
+| --- | --- | --- | --- |
+| `playlist list` | — | `--limit` (default 20), `--offset` | Playlists you own or follow. |
+| `playlist tracks <playlist-id>` | — | `--limit` (default 50), `--offset` | |
+| `playlist create <name>` | playlist name | `--public`, `--description` | Private by default. |
+| `playlist add <playlist-id> <uri...>` | one or more track/episode ids | — | |
+| `playlist remove <playlist-id> <uri...>` | one or more track/episode ids | — | Removes all occurrences of each item; reports how many occurrences were removed. |
+| `playlist replace <playlist-id> <uri...>` | one or more track/episode ids | — | Requires at least one item, to prevent accidental clearing. |
+| `playlist delete <playlist-id>` | — | `--yes` (required) | Deletes an owned playlist or unfollows one you don't own. Fails without `--yes`. |
+
+### `user` — your listening data
+
+| Command | Args | Flags | Notes |
+| --- | --- | --- | --- |
+| `user me` | — | — | Your Spotify profile. |
+| `user top-tracks` | — | `--time-range` (`short_term`\|`medium_term`\|`long_term`, default `medium_term`), `--limit` (default 20), `--offset` | |
+| `user top-artists` | — | same as above | |
+| `user history` | — | `--limit` (default 20, 1-50) | Recently played tracks; no offset (Spotify's API doesn't page this endpoint). |
+
+### `device` — Spotify Connect devices
+
+| Command | Args | Flags | Notes |
+| --- | --- | --- | --- |
+| `device list` | — | — | |
+| `device transfer <device-id>` | — | `--no-play` | Transfers playback and starts it unless `--no-play` is set. |
 
 ### Agent-friendly usage
 
