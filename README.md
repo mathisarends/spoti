@@ -4,6 +4,18 @@ A Spotify CLI, backed by the official Spotify Web API instead of cookie
 scraping. Command layout follows [spogo](https://spogo.sh/commands.html);
 API coverage follows [spotifyify](https://github.com/mathisarends/spotifyify).
 
+## Install
+
+Download the archive for your OS/arch from the
+[latest release](https://github.com/mathisarends/spoti/releases/latest),
+extract it, and put `spoti` (or `spoti.exe`) on your `PATH`.
+
+Or build from source:
+
+```sh
+go install github.com/mathisarends/spoti@latest
+```
+
 ## Setup
 
 1. Create an app at the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).

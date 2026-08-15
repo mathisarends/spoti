@@ -9,9 +9,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// version is set at build time via -ldflags "-X ...cmd.version=...".
+var version = "dev"
+
 var rootCmd = &cobra.Command{
 	Use:           "spoti",
 	Short:         "A Spotify CLI backed by the official Web API",
+	Version:       version,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }
