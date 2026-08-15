@@ -1,5 +1,7 @@
 # spoti
 
+![spoti banner](static/banner.png)
+
 A Spotify CLI, backed by the official Spotify Web API instead of cookie
 scraping. Command layout follows [spogo](https://spogo.sh/commands.html);
 API coverage follows [spotifyify](https://github.com/mathisarends/spotifyify).
