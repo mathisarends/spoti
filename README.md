@@ -144,15 +144,6 @@ items from the queue or clear it.
 | 3         | Not logged in, session expired, or no client ID configured      |
 | 4         | Network error or timeout                                        |
 
-### Agent skill
-
-[`skills/spoti/SKILL.md`](skills/spoti/SKILL.md) teaches AI agents (Claude Code
-and other skill-aware agents) to drive spoti. To install it for Claude Code:
-
-```sh
-mkdir -p ~/.claude/skills && cp -r skills/spoti ~/.claude/skills/
-```
-
 ## Build
 
 ```sh
