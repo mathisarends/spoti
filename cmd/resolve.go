@@ -36,6 +36,7 @@ func (r resolvedItem) fields() map[string]any {
 
 // resolveItems treats args as Spotify references when the first one looks
 // like a reference, and otherwise as one search query whose top hit is used.
+// Playlist queries prefer your own playlist with exactly that name.
 func resolveItems(ctx context.Context, client *spotify.Client, args []string, kind string, allowedKinds ...string) ([]resolvedItem, error) {
 	if looksLikeRef(args[0]) {
 		items := make([]resolvedItem, len(args))
@@ -48,7 +49,18 @@ func resolveItems(ctx context.Context, client *spotify.Client, args []string, ki
 		}
 		return items, nil
 	}
-	item, err := searchTopHit(ctx, client, strings.Join(args, " "), kind)
+	query := strings.Join(args, " ")
+	if kind == "playlist" {
+		exact, _, err := findOwnPlaylists(ctx, client, query)
+		if err != nil {
+			return nil, err
+		}
+		if len(exact) > 0 {
+			p := exact[0]
+			return []resolvedItem{{spotifyRef{"playlist", p.ID, outputURI("playlist", p.ID, p.URI)}, p.Name}}, nil
+		}
+	}
+	item, err := searchTopHit(ctx, client, query, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -234,27 +246,10 @@ func resolvePlaylist(ctx context.Context, client *spotify.Client, value string) 
 		id, err := spotifyID(value, "playlist")
 		return playlistRef{ID: id}, err
 	}
-	var exact, partial []spotify.Playlist
-	for offset := 0; ; {
-		page, err := client.UserPlaylists(ctx, 50, offset)
-		if err != nil {
-			return playlistRef{}, err
-		}
-		for _, p := range page.Items {
-			switch {
-			case p.ID == "":
-			case strings.EqualFold(p.Name, value):
-				exact = append(exact, p)
-			case strings.Contains(strings.ToLower(p.Name), strings.ToLower(value)):
-				partial = append(partial, p)
-			}
-		}
-		offset += len(page.Items)
-		if len(page.Items) == 0 || offset >= page.Total {
-			break
-		}
-	}
+	exact, partial, err := findOwnPlaylists(ctx, client, value)
 	switch {
+	case err != nil:
+		return playlistRef{}, err
 	case len(exact) == 1:
 		return playlistRef{ID: exact[0].ID, Name: exact[0].Name}, nil
 	case len(exact) > 1:
@@ -263,6 +258,28 @@ func resolvePlaylist(ctx context.Context, client *spotify.Client, value string) 
 		return playlistRef{}, fmt.Errorf("no playlist named %q; did you mean: %s", value, playlistChoices(partial))
 	}
 	return playlistRef{}, fmt.Errorf("no playlist named %q (see `spoti playlist list`)", value)
+}
+
+func findOwnPlaylists(ctx context.Context, client *spotify.Client, name string) (exact, partial []spotify.Playlist, err error) {
+	for offset := 0; ; {
+		page, err := client.UserPlaylists(ctx, 50, offset)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, p := range page.Items {
+			switch {
+			case p.ID == "":
+			case strings.EqualFold(p.Name, name):
+				exact = append(exact, p)
+			case strings.Contains(strings.ToLower(p.Name), strings.ToLower(name)):
+				partial = append(partial, p)
+			}
+		}
+		offset += len(page.Items)
+		if len(page.Items) == 0 || offset >= page.Total {
+			return exact, partial, nil
+		}
+	}
 }
 
 func playlistChoices(playlists []spotify.Playlist) string {

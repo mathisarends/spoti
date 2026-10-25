@@ -41,7 +41,7 @@ func TestPlaylistTracks(t *testing.T) {
 	})
 	withClient(t, client)
 
-	out, err := execute(t, "playlist", "tracks", "p1", "--limit", "50")
+	out, err := execute(t, "playlist", "tracks", "spotify:playlist:p1", "--limit", "50")
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
@@ -85,9 +85,9 @@ func TestPlaylistAddRemoveReplace(t *testing.T) {
 		wantPath   string
 		wantOut    string
 	}{
-		{"add", []string{"playlist", "add", "p1", "spotify:track:1"}, http.MethodPost, "/playlists/p1/tracks", "Added."},
-		{"remove", []string{"playlist", "remove", "p1", "spotify:track:1"}, http.MethodDelete, "/playlists/p1/tracks", "Removed 1 occurrence(s)"},
-		{"replace", []string{"playlist", "replace", "p1", "spotify:track:1"}, http.MethodPut, "/playlists/p1/tracks", "Replaced."},
+		{"add", []string{"playlist", "add", "spotify:playlist:p1", "spotify:track:1"}, http.MethodPost, "/playlists/p1/tracks", "Added spotify:track:1 to spotify:playlist:p1."},
+		{"remove", []string{"playlist", "remove", "spotify:playlist:p1", "spotify:track:1"}, http.MethodDelete, "/playlists/p1/tracks", "Removed 1 occurrence of spotify:track:1"},
+		{"replace", []string{"playlist", "replace", "spotify:playlist:p1", "spotify:track:1"}, http.MethodPut, "/playlists/p1/tracks", "with 1 item."},
 	}
 
 	for _, tt := range tests {
@@ -126,7 +126,7 @@ func TestPlaylistReplaceRequiresAtLeastOneItem(t *testing.T) {
 	})
 	withClient(t, client)
 
-	if _, err := execute(t, "playlist", "replace", "p1"); err == nil {
+	if _, err := execute(t, "playlist", "replace", "spotify:playlist:p1"); err == nil {
 		t.Error("execute() error = nil, want missing item error")
 	}
 }
@@ -150,11 +150,11 @@ func TestPlaylistRemoveReportsActualOccurrences(t *testing.T) {
 	})
 	withClient(t, client)
 
-	out, err := execute(t, "playlist", "remove", "p1", "t1")
+	out, err := execute(t, "playlist", "remove", "spotify:playlist:p1", "spotify:track:t1")
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if !strings.Contains(out, "Removed 2 occurrence(s) for 1 requested item(s).") || deleteCalls != 1 {
+	if !strings.Contains(out, "Removed 2 occurrences of spotify:track:t1") || deleteCalls != 1 {
 		t.Errorf("output = %q, deleteCalls = %d", out, deleteCalls)
 	}
 }
@@ -168,11 +168,11 @@ func TestPlaylistRemoveMissingItemIsNoOp(t *testing.T) {
 	})
 	withClient(t, client)
 
-	out, err := execute(t, "playlist", "remove", "p1", "missing")
+	out, err := execute(t, "playlist", "remove", "spotify:playlist:p1", "spotify:track:missing")
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if !strings.Contains(out, "Removed 0 occurrence(s)") {
+	if !strings.Contains(out, "nothing removed") {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -183,7 +183,7 @@ func TestPlaylistDeleteRequiresConfirmation(t *testing.T) {
 	})
 	withClient(t, client)
 
-	if _, err := execute(t, "playlist", "delete", "p1"); err == nil {
+	if _, err := execute(t, "playlist", "delete", "spotify:playlist:p1"); err == nil {
 		t.Error("execute() error = nil, want confirmation error")
 	}
 }
@@ -201,5 +201,97 @@ func TestPlaylistDelete(t *testing.T) {
 	}
 	if gotMethod != http.MethodDelete || gotPath != "/playlists/p1/followers" {
 		t.Errorf("got %s %s", gotMethod, gotPath)
+	}
+}
+
+func ownPlaylistsFixture() spotify.Paging[spotify.Playlist] {
+	return spotify.Paging[spotify.Playlist]{Items: []spotify.Playlist{
+		{ID: "p1", Name: "Road Trip"},
+		{ID: "p2", Name: "Road Trip Classics"},
+		{ID: "p3", Name: "Focus"},
+	}, Total: 3}
+}
+
+func TestPlaylistAddByNameDefaultsToCurrentTrack(t *testing.T) {
+	var gotPath string
+	var gotBody map[string]any
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/me/playlists":
+			writeJSONFixture(t, w, ownPlaylistsFixture())
+		case r.URL.Path == "/me/player":
+			writeJSONFixture(t, w, spotify.PlaybackState{IsPlaying: true, Item: &spotify.Track{ID: "t1", Name: "Song", Artists: []spotify.Artist{{Name: "A"}}}})
+		default:
+			gotPath = r.URL.Path
+			decodeJSONFixture(t, r, &gotBody)
+			w.WriteHeader(http.StatusCreated)
+		}
+	})
+	withClient(t, client)
+
+	out, err := execute(t, "playlist", "add", "road trip")
+	if err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	uris, _ := gotBody["uris"].([]any)
+	if gotPath != "/playlists/p1/tracks" || len(uris) != 1 || uris[0] != "spotify:track:t1" {
+		t.Errorf("path = %q, body = %+v", gotPath, gotBody)
+	}
+	if !strings.Contains(out, "Added Song — A (spotify:track:t1) to Road Trip (spotify:playlist:p1).") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestPlaylistNameMustMatchExactly(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/me/playlists" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		writeJSONFixture(t, w, ownPlaylistsFixture())
+	})
+	withClient(t, client)
+
+	_, err := execute(t, "playlist", "tracks", "road")
+	if err == nil || !strings.Contains(err.Error(), "did you mean") || !strings.Contains(err.Error(), "Road Trip Classics") {
+		t.Errorf("err = %v, want suggestions", err)
+	}
+}
+
+func TestPlaylistRemoveRejectsSearchText(t *testing.T) {
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/me/playlists" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		writeJSONFixture(t, w, ownPlaylistsFixture())
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "playlist", "remove", "Focus", "some", "song"); err == nil {
+		t.Error("execute() error = nil, want usage error for search text")
+	}
+}
+
+func TestPlayPrefersOwnPlaylistByName(t *testing.T) {
+	var gotBody map[string]any
+	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/me/playlists":
+			writeJSONFixture(t, w, ownPlaylistsFixture())
+		case r.URL.Path == "/search":
+			t.Error("catalog search should not run when an own playlist matches")
+		case r.Method == http.MethodGet:
+			writeJSONFixture(t, w, spotify.PlaybackState{})
+		default:
+			decodeJSONFixture(t, r, &gotBody)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	withClient(t, client)
+
+	if _, err := execute(t, "play", "-t", "playlist", "focus"); err != nil {
+		t.Fatalf("execute() error = %v", err)
+	}
+	if gotBody["context_uri"] != "spotify:playlist:p3" {
+		t.Errorf("body = %+v", gotBody)
 	}
 }

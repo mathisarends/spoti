@@ -51,7 +51,7 @@ func TestReadCommandsSupportJSON(t *testing.T) {
 		{"auth", "status", "--json"},
 		{"search", "track", "query", "--json"},
 		{"playlist", "list", "--json"},
-		{"playlist", "tracks", "p1", "--json"},
+		{"playlist", "tracks", "spotify:playlist:p1", "--json"},
 		{"library", "list", "tracks", "--json"},
 		{"library", "list", "albums", "--json"},
 		{"library", "list", "shows", "--json"},
