@@ -28,7 +28,7 @@ func TestPlayWithTrackURI(t *testing.T) {
 	if !ok || len(uris) != 1 || uris[0] != "spotify:track:1" {
 		t.Errorf("body = %+v, want uris=[spotify:track:1]", gotBody)
 	}
-	if !strings.Contains(out, "Playing.") {
+	if !strings.Contains(out, "Playing spotify:track:1.") {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -86,10 +86,10 @@ func TestPlayBareContextID(t *testing.T) {
 	})
 	withClient(t, client)
 
-	if _, err := execute(t, "play", "abc", "--type", "album"); err != nil {
+	if _, err := execute(t, "play", "4LH4d3cOWNNsVw41Gqt2kv", "--type", "album"); err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if gotBody["context_uri"] != "spotify:album:abc" {
+	if gotBody["context_uri"] != "spotify:album:4LH4d3cOWNNsVw41Gqt2kv" {
 		t.Errorf("body = %+v, want normalized album context URI", gotBody)
 	}
 }
@@ -251,7 +251,7 @@ func TestVolumeInvalid(t *testing.T) {
 	})
 	withClient(t, client)
 
-	for _, value := range []string{"not-a-number", "50%", "-1", "101"} {
+	for _, value := range []string{"not-a-number", "101", "150%", "+x"} {
 		if _, err := execute(t, "volume", value); err == nil {
 			t.Errorf("execute(%q) error = nil, want error for invalid volume", value)
 		}
@@ -264,7 +264,7 @@ func TestPlaybackEnumsRejectInvalidValues(t *testing.T) {
 	})
 	withClient(t, client)
 
-	for _, args := range [][]string{{"shuffle", "maybe"}, {"repeat", "all"}} {
+	for _, args := range [][]string{{"shuffle", "maybe"}, {"repeat", "forever"}} {
 		if _, err := execute(t, args...); err == nil {
 			t.Errorf("execute(%v) error = nil, want validation error", args)
 		}
@@ -333,8 +333,8 @@ func TestStatePlaying(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
 		writeJSONFixture(t, w, spotify.PlaybackState{
 			IsPlaying:    true,
-			ProgressMs:   123,
-			Item:         &spotify.Track{ID: "t1", Name: "Song", DurationMs: 456, Artists: []spotify.Artist{{Name: "Artist"}}},
+			ProgressMs:   1500,
+			Item:         &spotify.Track{ID: "t1", Name: "Song", DurationMs: 205000, Artists: []spotify.Artist{{Name: "Artist"}}},
 			Device:       spotify.Device{ID: "d1", Name: "Phone", VolumePercent: 42},
 			ShuffleState: true,
 			RepeatState:  "track",
@@ -346,10 +346,15 @@ func TestStatePlaying(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if !strings.Contains(out, "Playing: spotify:track:t1  Song — Artist") {
-		t.Errorf("output = %q", out)
-	}
-	if !strings.Contains(out, "Position: 123/456 ms") || !strings.Contains(out, "Device: Phone (d1) | Volume: 42% | Shuffle: true | Repeat: track") {
-		t.Errorf("output = %q", out)
+	for _, want := range []string{
+		"Playing:  Song — Artist",
+		"Time:     0:01 / 3:25",
+		"Device:   Phone | Volume: 42%",
+		"Shuffle:  on | Repeat: track",
+		"URI:      spotify:track:t1",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output = %q, want it to contain %q", out, want)
+		}
 	}
 }

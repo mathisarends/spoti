@@ -60,10 +60,10 @@ func TestLibrarySaveAndRemove(t *testing.T) {
 		wantPath   string
 		wantOut    string
 	}{
-		{"save tracks", []string{"library", "save", "tracks", "1", "2"}, http.MethodPut, "/me/tracks", "Saved."},
-		{"save albums", []string{"library", "save", "albums", "1"}, http.MethodPut, "/me/albums", "Saved."},
-		{"remove tracks", []string{"library", "remove", "tracks", "1"}, http.MethodDelete, "/me/tracks", "Removed."},
-		{"remove albums", []string{"library", "remove", "albums", "1"}, http.MethodDelete, "/me/albums", "Removed."},
+		{"save tracks", []string{"library", "save", "tracks", "1", "2"}, http.MethodPut, "/me/tracks", "Saved 2 tracks."},
+		{"save albums", []string{"library", "save", "albums", "1"}, http.MethodPut, "/me/albums", "Saved 1 album."},
+		{"remove tracks", []string{"library", "remove", "tracks", "1"}, http.MethodDelete, "/me/tracks", "Removed 1 track."},
+		{"remove albums", []string{"library", "remove", "albums", "1"}, http.MethodDelete, "/me/albums", "Removed 1 album."},
 	}
 
 	for _, tt := range tests {

@@ -30,6 +30,9 @@ type Track struct {
 	Explicit   bool     `json:"explicit"`
 	Artists    []Artist `json:"artists"`
 	Album      Album    `json:"album"`
+	Type       string   `json:"type,omitempty"`
+	// Show is set instead of Artists/Album when the item is a podcast episode.
+	Show *Show `json:"show,omitempty"`
 }
 
 type Show struct {
@@ -84,14 +87,16 @@ type Device struct {
 }
 
 type PlaybackState struct {
-	IsPlaying    bool   `json:"is_playing"`
-	ProgressMs   int    `json:"progress_ms"`
-	Item         *Track `json:"item"`
-	Device       Device `json:"device"`
-	ShuffleState bool   `json:"shuffle_state"`
-	RepeatState  string `json:"repeat_state"`
-	Context      *struct {
-		URI string `json:"uri"`
+	IsPlaying            bool   `json:"is_playing"`
+	ProgressMs           int    `json:"progress_ms"`
+	Item                 *Track `json:"item"`
+	CurrentlyPlayingType string `json:"currently_playing_type,omitempty"`
+	Device               Device `json:"device"`
+	ShuffleState         bool   `json:"shuffle_state"`
+	RepeatState          string `json:"repeat_state"`
+	Context              *struct {
+		Type string `json:"type"`
+		URI  string `json:"uri"`
 	} `json:"context"`
 }
 

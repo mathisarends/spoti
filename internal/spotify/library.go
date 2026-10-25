@@ -14,28 +14,28 @@ type savedAlbumItem struct {
 	Album Album `json:"album"`
 }
 
-func (c *Client) SavedTracks(ctx context.Context, limit, offset int) ([]Track, error) {
+func (c *Client) SavedTracks(ctx context.Context, limit, offset int) (*Paging[Track], error) {
 	var out Paging[savedTrackItem]
 	if err := c.get(ctx, "/me/tracks", pageQuery(limit, offset), &out); err != nil {
 		return nil, err
 	}
-	tracks := make([]Track, len(out.Items))
-	for i, item := range out.Items {
-		tracks[i] = item.Track
-	}
-	return tracks, nil
+	return unwrapPage(out, func(item savedTrackItem) Track { return item.Track }), nil
 }
 
-func (c *Client) SavedAlbums(ctx context.Context, limit, offset int) ([]Album, error) {
+func (c *Client) SavedAlbums(ctx context.Context, limit, offset int) (*Paging[Album], error) {
 	var out Paging[savedAlbumItem]
 	if err := c.get(ctx, "/me/albums", pageQuery(limit, offset), &out); err != nil {
 		return nil, err
 	}
-	albums := make([]Album, len(out.Items))
-	for i, item := range out.Items {
-		albums[i] = item.Album
+	return unwrapPage(out, func(item savedAlbumItem) Album { return item.Album }), nil
+}
+
+func unwrapPage[W, T any](page Paging[W], unwrap func(W) T) *Paging[T] {
+	items := make([]T, len(page.Items))
+	for i, item := range page.Items {
+		items[i] = unwrap(item)
 	}
-	return albums, nil
+	return &Paging[T]{Items: items, Total: page.Total, Limit: page.Limit, Offset: page.Offset}
 }
 
 func (c *Client) SavedShows(ctx context.Context, limit, offset int) (*Paging[Show], error) {

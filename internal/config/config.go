@@ -49,6 +49,8 @@ func Dir() (string, error) {
 	return dir, nil
 }
 
+var ErrNoClientID = errors.New("no Spotify client ID configured: run `spoti auth setup --client-id <id>` or set SPOTI_CLIENT_ID")
+
 // Env vars (SPOTI_CLIENT_ID, SPOTI_CLIENT_SECRET, SPOTI_REDIRECT_URI) win over the config file.
 func LoadApp() (App, error) {
 	loadDotEnv()
@@ -73,7 +75,7 @@ func LoadApp() (App, error) {
 	}
 
 	if app.ClientID == "" {
-		return app, errors.New("no Spotify client ID configured: run `spoti auth setup` or set SPOTI_CLIENT_ID")
+		return app, ErrNoClientID
 	}
 	return app, nil
 }

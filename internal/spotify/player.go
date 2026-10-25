@@ -7,7 +7,7 @@ import (
 
 func (c *Client) PlaybackState(ctx context.Context) (*PlaybackState, error) {
 	var out PlaybackState
-	err := c.get(ctx, "/me/player", nil, &out)
+	err := c.get(ctx, "/me/player", map[string]string{"additional_types": "track,episode"}, &out)
 	return &out, err
 }
 

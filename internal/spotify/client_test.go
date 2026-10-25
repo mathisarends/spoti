@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,5 +154,39 @@ func TestClientErrorsWhenNotLoggedIn(t *testing.T) {
 	_, err := client.GetTrack(context.Background(), "x")
 	if err == nil {
 		t.Fatal("GetTrack() error = nil, want error when no tokens are cached")
+	}
+}
+
+func TestClientRetriesRateLimitedRequests(t *testing.T) {
+	calls := 0
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		writeJSON(t, w, Track{ID: "abc"})
+	})
+
+	track, err := client.GetTrack(context.Background(), "abc")
+	if err != nil || track.ID != "abc" || calls != 2 {
+		t.Errorf("GetTrack() = %+v, %v after %d calls", track, err, calls)
+	}
+}
+
+func TestAPIErrorHints(t *testing.T) {
+	tests := []struct {
+		err  APIError
+		want string
+	}{
+		{APIError{StatusCode: 404, Message: "Player command failed: No active device found", Reason: "NO_ACTIVE_DEVICE"}, "spoti device list"},
+		{APIError{StatusCode: 403, Message: "Player command failed: Premium required", Reason: "PREMIUM_REQUIRED"}, "Premium"},
+		{APIError{StatusCode: 401, Message: "The access token expired"}, "spoti auth login"},
+	}
+	for _, tt := range tests {
+		if got := tt.err.Error(); !strings.Contains(got, tt.want) {
+			t.Errorf("Error() = %q, want it to contain %q", got, tt.want)
+		}
 	}
 }

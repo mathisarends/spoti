@@ -38,6 +38,7 @@ func newFakeClient(t *testing.T, handler http.HandlerFunc) *spotify.Client {
 
 	t.Setenv("SPOTI_CONFIG_DIR", t.TempDir())
 	t.Setenv("SPOTI_API_BASE_URL", srv.URL)
+	t.Setenv("SPOTI_DEVICE", "")
 	if err := config.SaveTokens(config.Tokens{
 		AccessToken: "test-access-token",
 		ExpiresAt:   time.Now().Add(time.Hour).Unix(),
@@ -69,6 +70,23 @@ func execute(t *testing.T, args ...string) (string, error) {
 	rootCmd.SetArgs(args)
 	err := rootCmd.Execute()
 	return buf.String(), err
+}
+
+// runCLI goes through run, like the real binary, and reports the exit code
+// with stdout and stderr captured separately.
+func runCLI(t *testing.T, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	resetFlags(rootCmd)
+
+	outBuf, errBuf := &bytes.Buffer{}, &bytes.Buffer{}
+	rootCmd.SetOut(outBuf)
+	rootCmd.SetErr(errBuf)
+	t.Cleanup(func() {
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+	})
+	code = run(args)
+	return outBuf.String(), errBuf.String(), code
 }
 
 func resetFlags(c *cobra.Command) {

@@ -1,10 +1,6 @@
 package cmd
 
-import (
-	"fmt"
-
-	"github.com/spf13/cobra"
-)
+import "github.com/spf13/cobra"
 
 func addPageFlags(cmd *cobra.Command, defaultLimit int) {
 	cmd.Flags().Int("limit", defaultLimit, "maximum results per page (1-50)")
@@ -18,7 +14,7 @@ func pageValues(cmd *cobra.Command) (int, int, error) {
 	}
 	offset, _ := cmd.Flags().GetInt("offset")
 	if offset < 0 {
-		return 0, 0, fmt.Errorf("invalid offset %d: must be non-negative", offset)
+		return 0, 0, usageErrorf("invalid offset %d: must be non-negative", offset)
 	}
 	return limit, offset, nil
 }
@@ -26,7 +22,7 @@ func pageValues(cmd *cobra.Command) (int, int, error) {
 func limitValue(cmd *cobra.Command) (int, error) {
 	limit, _ := cmd.Flags().GetInt("limit")
 	if limit < 1 || limit > 50 {
-		return 0, fmt.Errorf("invalid limit %d: must be from 1 to 50", limit)
+		return 0, usageErrorf("invalid limit %d: must be from 1 to 50", limit)
 	}
 	return limit, nil
 }

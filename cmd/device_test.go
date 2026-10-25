@@ -35,24 +35,67 @@ func TestDeviceList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if !strings.Contains(out, "Phone") || !strings.Contains(out, "(active)") {
+	if !strings.Contains(out, "* d1") || !strings.Contains(out, "Phone") {
 		t.Errorf("output = %q", out)
 	}
 }
 
-func TestDeviceTransfer(t *testing.T) {
-	var gotBody map[string]any
-	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
-		decodeJSONFixture(t, r, &gotBody)
-		w.WriteHeader(http.StatusOK)
-	})
-	withClient(t, client)
+func devicesFixture() map[string]any {
+	return map[string]any{"devices": []spotify.Device{
+		{ID: "d1", Name: "Kitchen Speaker", Type: "Speaker"},
+		{ID: "d2", Name: "Living Room TV", Type: "TV"},
+		{ID: "d3", Name: "Living Room Speaker", Type: "Speaker"},
+	}}
+}
 
-	_, err := execute(t, "device", "transfer", "dev1", "--no-play")
-	if err != nil {
-		t.Fatalf("execute() error = %v", err)
+func TestDeviceTransfer(t *testing.T) {
+	tests := []struct {
+		name, arg, wantID string
+	}{
+		{"by id", "d2", "d2"},
+		{"by exact name, case-insensitive", "living room tv", "d2"},
+		{"by unique partial name", "kitchen", "d1"},
 	}
-	if gotBody["play"] != false {
-		t.Errorf("body = %+v", gotBody)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotBody map[string]any
+			client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					writeJSONFixture(t, w, devicesFixture())
+					return
+				}
+				decodeJSONFixture(t, r, &gotBody)
+				w.WriteHeader(http.StatusOK)
+			})
+			withClient(t, client)
+
+			out, err := execute(t, "device", "transfer", tt.arg, "--no-play")
+			if err != nil {
+				t.Fatalf("execute() error = %v", err)
+			}
+			ids, _ := gotBody["device_ids"].([]any)
+			if gotBody["play"] != false || len(ids) != 1 || ids[0] != tt.wantID {
+				t.Errorf("body = %+v, want device %s without play", gotBody, tt.wantID)
+			}
+			if !strings.Contains(out, "Playback transferred to") {
+				t.Errorf("output = %q", out)
+			}
+		})
+	}
+}
+
+func TestDeviceTransferRejectsAmbiguousOrUnknownName(t *testing.T) {
+	for _, arg := range []string{"living room", "bathroom"} {
+		client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Error("playback must not be transferred for an unresolved device")
+			}
+			writeJSONFixture(t, w, devicesFixture())
+		})
+		withClient(t, client)
+
+		if _, err := execute(t, "device", "transfer", arg); err == nil {
+			t.Errorf("execute(%q) error = nil, want resolution error", arg)
+		}
 	}
 }

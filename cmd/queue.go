@@ -6,14 +6,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var queueCmd = &cobra.Command{
-	Use:   "queue",
-	Short: "Manage the playback queue",
-}
+var queueCmd = groupCommand("queue", "Show and add to the playback queue", "q")
 
 var queueShowCmd = &cobra.Command{
-	Use:   "show",
-	Short: "Show the current playback queue",
+	Use:     "show",
+	Aliases: []string{"list", "ls"},
+	Short:   "Show the currently playing item and the upcoming queue",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		limit, err := limitValue(cmd)
 		if err != nil {
@@ -34,10 +33,10 @@ var queueShowCmd = &cobra.Command{
 			return err
 		}
 		if q.CurrentlyPlaying != nil {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Now playing: %s  %s — %s\n", outputURI("track", q.CurrentlyPlaying.ID, q.CurrentlyPlaying.URI), q.CurrentlyPlaying.Name, artistNames(q.CurrentlyPlaying.Artists))
+			printf(cmd, "Now playing: %s  %s\n", trackURI(q.CurrentlyPlaying), describeTrack(q.CurrentlyPlaying))
 		}
 		for i, t := range q.Queue {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%d. %s  %s — %s\n", i+1, outputURI("track", t.ID, t.URI), t.Name, artistNames(t.Artists))
+			printf(cmd, "%d. %s  %s\n", i+1, trackURI(&t), describeTrack(&t))
 		}
 		if q.CurrentlyPlaying == nil {
 			reportEmpty(cmd, len(q.Queue))
@@ -47,29 +46,46 @@ var queueShowCmd = &cobra.Command{
 }
 
 var queueAddCmd = &cobra.Command{
-	Use:   "add <uri>",
-	Short: "Add a track or episode to the queue",
-	Args:  cobra.ExactArgs(1),
+	Use:   "add <uri...|search text...>",
+	Short: "Add tracks or episodes to the end of the queue",
+	Long: `Add tracks or episodes to the end of the queue.
+
+Arguments are track/episode references, or search text whose top track hit
+is queued. Spotify's API cannot remove items from or clear the queue.`,
+	Example: `  spoti queue add spotify:track:4u7EnebtmKWzUH433cf5Qv spotify:track:3n3Ppam7vgaVa1iaRUc9Lp
+  spoti queue add mr brightside`,
+	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		uri, err := spotifyURI(args[0], "track", "track", "episode")
-		if err != nil {
-			return err
-		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		if err := client.AddToQueue(cmd.Context(), uri, deviceFlag(cmd)); err != nil {
+		ctx := cmd.Context()
+		deviceID, err := resolveDevice(ctx, cmd, client)
+		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Added to queue.")
-		return nil
+		items, err := resolveItems(ctx, client, args, "track", "track", "episode")
+		if err != nil {
+			return err
+		}
+		uris := make([]string, len(items))
+		for i, item := range items {
+			if err := client.AddToQueue(ctx, item.URI, deviceID); err != nil {
+				return err
+			}
+			uris[i] = item.URI
+		}
+		if len(items) == 1 {
+			return writeResult(cmd, "Queued "+items[0].display()+".", items[0].fields())
+		}
+		return writeResult(cmd, fmt.Sprintf("Queued %d items.", len(items)), map[string]any{"uris": uris})
 	},
 }
 
 func init() {
-	queueShowCmd.Flags().Int("limit", 20, "maximum queued tracks to show (1-50)")
-	queueAddCmd.Flags().String("device", "", "target device ID")
+	queueShowCmd.Flags().Int("limit", 20, "maximum queued items to show (1-50)")
+	addDeviceFlag(queueAddCmd)
 	queueCmd.AddCommand(queueShowCmd, queueAddCmd)
 	rootCmd.AddCommand(queueCmd)
 }

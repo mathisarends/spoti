@@ -1,20 +1,8 @@
 package cmd
 
 import (
-	"net/http"
 	"testing"
 )
-
-func TestExecuteSuccess(t *testing.T) {
-	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
-		writeJSONFixture(t, w, map[string]any{"devices": []any{}})
-	})
-	withClient(t, client)
-	resetFlags(rootCmd)
-	rootCmd.SetArgs([]string{"device", "list"})
-
-	Execute()
-}
 
 func TestNewClientDefaultRequiresConfiguredApp(t *testing.T) {
 	t.Setenv("SPOTI_CONFIG_DIR", t.TempDir())

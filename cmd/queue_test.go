@@ -32,13 +32,17 @@ func TestQueueShow(t *testing.T) {
 func TestQueueAdd(t *testing.T) {
 	var gotURI, gotDevice string
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/me/player/devices" {
+			writeJSONFixture(t, w, map[string]any{"devices": []spotify.Device{{ID: "dev1", Name: "Phone"}}})
+			return
+		}
 		gotURI = r.URL.Query().Get("uri")
 		gotDevice = r.URL.Query().Get("device_id")
 		w.WriteHeader(http.StatusOK)
 	})
 	withClient(t, client)
 
-	_, err := execute(t, "queue", "add", "spotify:track:1", "--device", "dev1")
+	_, err := execute(t, "queue", "add", "spotify:track:1", "--device", "phone")
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}

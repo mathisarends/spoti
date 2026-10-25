@@ -12,18 +12,18 @@ func TestSavedTracksUnwrapsItems(t *testing.T) {
 		if r.URL.Path != "/me/tracks" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		writeJSON(t, w, Paging[savedTrackItem]{Items: []savedTrackItem{
+		writeJSON(t, w, Paging[savedTrackItem]{Total: 7, Items: []savedTrackItem{
 			{Track: Track{ID: "t1"}},
 			{Track: Track{ID: "t2"}},
 		}})
 	})
 
-	tracks, err := client.SavedTracks(context.Background(), 20, 0)
+	page, err := client.SavedTracks(context.Background(), 20, 0)
 	if err != nil {
 		t.Fatalf("SavedTracks() error = %v", err)
 	}
-	if len(tracks) != 2 || tracks[0].ID != "t1" || tracks[1].ID != "t2" {
-		t.Errorf("SavedTracks() = %+v", tracks)
+	if len(page.Items) != 2 || page.Items[0].ID != "t1" || page.Items[1].ID != "t2" || page.Total != 7 {
+		t.Errorf("SavedTracks() = %+v", page)
 	}
 }
 
@@ -32,12 +32,12 @@ func TestSavedAlbumsUnwrapsItems(t *testing.T) {
 		writeJSON(t, w, Paging[savedAlbumItem]{Items: []savedAlbumItem{{Album: Album{ID: "a1"}}}})
 	})
 
-	albums, err := client.SavedAlbums(context.Background(), 20, 0)
+	page, err := client.SavedAlbums(context.Background(), 20, 0)
 	if err != nil {
 		t.Fatalf("SavedAlbums() error = %v", err)
 	}
-	if len(albums) != 1 || albums[0].ID != "a1" {
-		t.Errorf("SavedAlbums() = %+v", albums)
+	if len(page.Items) != 1 || page.Items[0].ID != "a1" {
+		t.Errorf("SavedAlbums() = %+v", page)
 	}
 }
 
