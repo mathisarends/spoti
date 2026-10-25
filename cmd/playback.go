@@ -246,7 +246,7 @@ var seekCmd = &cobra.Command{
 (90s, 1m30s). A leading + or - seeks relative to the current position.`,
 	Example: `  spoti seek 1:30
   spoti seek +30s
-  spoti seek -- -10s
+  spoti seek -10s
   spoti seek 0`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -330,7 +330,7 @@ volume relative to the current level, clamped to 0-100.`,
 	Example: `  spoti volume
   spoti volume 40
   spoti volume +10
-  spoti volume -- -10`,
+  spoti volume -10`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var level, sign int
