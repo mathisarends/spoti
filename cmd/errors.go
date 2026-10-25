@@ -40,6 +40,15 @@ func (e *hintError) Error() string { return e.msg }
 
 func (e *hintError) Unwrap() error { return e.cause }
 
+// statusError sets the exit code for a command that already reported its
+// outcome itself, so run prints nothing more.
+type statusError struct {
+	code int
+	msg  string
+}
+
+func (e *statusError) Error() string { return e.msg }
+
 // exitCode follows spogo's contract. Errors raised before the command's own
 // logic ran (unknown commands, bad flags, wrong arg counts) are usage errors.
 func exitCode(err error, commandStarted bool) int {
@@ -47,7 +56,10 @@ func exitCode(err error, commandStarted bool) int {
 	var netErr net.Error
 	var authErr *spotify.AuthError
 	var apiErr *spotify.APIError
+	var status *statusError
 	switch {
+	case errors.As(err, &status):
+		return status.code
 	case errors.As(err, &usage), !commandStarted:
 		return exitUsage
 	case errors.As(err, &netErr), errors.Is(err, context.DeadlineExceeded):

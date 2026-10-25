@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 	"regexp"
 	"slices"
@@ -57,6 +58,10 @@ func run(args []string) int {
 		return 0
 	}
 	code := exitCode(err, commandStarted)
+	var status *statusError
+	if errors.As(err, &status) {
+		return code
+	}
 	asJSON, _ := rootCmd.PersistentFlags().GetBool("json")
 	reportError(rootCmd.ErrOrStderr(), err, code, asJSON, cmd.CommandPath())
 	return code

@@ -216,10 +216,10 @@ func TestPlaylistAddByNameDefaultsToCurrentTrack(t *testing.T) {
 	var gotPath string
 	var gotBody map[string]any
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/me/playlists":
+		switch r.URL.Path {
+		case "/me/playlists":
 			writeJSONFixture(t, w, ownPlaylistsFixture())
-		case r.URL.Path == "/me/player":
+		case "/me/player":
 			writeJSONFixture(t, w, spotify.PlaybackState{IsPlaying: true, Item: &spotify.Track{ID: "t1", Name: "Song", Artists: []spotify.Artist{{Name: "A"}}}})
 		default:
 			gotPath = r.URL.Path

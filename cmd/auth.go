@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/mathisarends/spoti/internal/config"
@@ -10,14 +9,18 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var authCmd = &cobra.Command{
-	Use:   "auth",
-	Short: "Manage Spotify authentication",
-}
+var authCmd = groupCommand("auth", "Set up and manage the Spotify login")
 
 var authSetupCmd = &cobra.Command{
-	Use:   "setup",
-	Short: "Register your Spotify app's client ID/secret and redirect URI",
+	Use:   "setup --client-id <id>",
+	Short: "Register your Spotify app's client ID and redirect URI",
+	Long: `Register your Spotify app's client ID and redirect URI.
+
+Create an app at https://developer.spotify.com/dashboard, add the redirect URI
+(default http://127.0.0.1:8888/callback) in its settings, then pass its client ID.`,
+	Example: `  spoti auth setup --client-id 0123456789abcdef0123456789abcdef
+  spoti auth login`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		app, _ := config.LoadApp()
 
@@ -32,20 +35,20 @@ var authSetupCmd = &cobra.Command{
 		}
 
 		if app.ClientID == "" {
-			return fmt.Errorf("--client-id is required (create an app at https://developer.spotify.com/dashboard)")
+			return usageErrorf("--client-id is required (create an app at https://developer.spotify.com/dashboard)")
 		}
 		if err := config.SaveApp(app); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Saved app credentials. Make sure this redirect URI is registered in your Spotify app settings:")
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), app.RedirectURI)
-		return nil
+		return writeResult(cmd, "Saved app credentials. Register this redirect URI in your Spotify app settings, then run `spoti auth login`:\n"+app.RedirectURI,
+			map[string]any{"client_id": app.ClientID, "redirect_uri": app.RedirectURI})
 	},
 }
 
 var authLoginCmd = &cobra.Command{
 	Use:   "login",
-	Short: "Log in via the Spotify OAuth consent screen in your browser",
+	Short: "Log in through the Spotify consent screen in your browser",
+	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		app, err := config.LoadApp()
 		if err != nil {
@@ -58,22 +61,23 @@ var authLoginCmd = &cobra.Command{
 		if _, err := auth.Login(ctx); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Logged in.")
-		return nil
+		return writeResult(cmd, "Logged in.", nil)
 	},
 }
 
 var authStatusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Show whether spoti is currently logged in",
+	Short: "Show whether spoti is logged in (exit status 3 if not)",
+	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		notLoggedIn := &statusError{code: exitAuth, msg: "not logged in"}
 		tokens, err := config.LoadTokens()
 		if err != nil {
-			if written, err := writeJSON(cmd, map[string]any{"logged_in": false, "session_valid": false}); written || err != nil {
-				return err
+			if written, err := writeJSON(cmd, map[string]any{"logged_in": false, "session_valid": false}); err != nil || written {
+				return firstError(err, notLoggedIn)
 			}
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Not logged in.")
-			return nil
+			printf(cmd, "Not logged in. Run `spoti auth login`.\n")
+			return notLoggedIn
 		}
 		client, err := newClient()
 		if err != nil {
@@ -81,17 +85,17 @@ var authStatusCmd = &cobra.Command{
 		}
 		me, err := client.Me(cmd.Context())
 		if err != nil {
-			if written, err := writeJSON(cmd, map[string]any{"logged_in": true, "session_valid": false, "scopes": tokens.Scope}); written || err != nil {
-				return err
+			if written, err := writeJSON(cmd, map[string]any{"logged_in": true, "session_valid": false, "scopes": tokens.Scope}); err != nil || written {
+				return firstError(err, notLoggedIn)
 			}
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Logged in, but the cached session is no longer valid. Run `spoti auth login`.")
-			return nil
+			printf(cmd, "Logged in, but the cached session is no longer valid. Run `spoti auth login`.\n")
+			return notLoggedIn
 		}
 		if written, err := writeJSON(cmd, map[string]any{"logged_in": true, "session_valid": true, "user": me, "scopes": tokens.Scope}); written || err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Logged in as %s (%s)\n", me.DisplayName, me.ID)
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Scopes: %s\n", tokens.Scope)
+		printf(cmd, "Logged in as %s (%s)\n", me.DisplayName, me.ID)
+		printf(cmd, "Scopes: %s\n", tokens.Scope)
 		return nil
 	},
 }
@@ -99,13 +103,22 @@ var authStatusCmd = &cobra.Command{
 var authLogoutCmd = &cobra.Command{
 	Use:   "logout",
 	Short: "Clear the cached login",
+	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := config.ClearTokens(); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Logged out.")
-		return nil
+		return writeResult(cmd, "Logged out.", nil)
 	},
+}
+
+func firstError(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func init() {

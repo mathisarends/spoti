@@ -41,9 +41,9 @@ func TestAuthSetupRequiresClientID(t *testing.T) {
 func TestAuthStatusNotLoggedIn(t *testing.T) {
 	t.Setenv("SPOTI_CONFIG_DIR", t.TempDir())
 
-	out, err := execute(t, "auth", "status")
-	if err != nil {
-		t.Fatalf("execute() error = %v", err)
+	out, stderr, code := runCLI(t, "auth", "status")
+	if code != exitAuth || stderr != "" {
+		t.Errorf("code = %d, stderr = %q, want silent exit %d", code, stderr, exitAuth)
 	}
 	if !strings.Contains(out, "Not logged in.") {
 		t.Errorf("output = %q", out)
@@ -81,9 +81,9 @@ func TestAuthStatusInvalidSession(t *testing.T) {
 	})
 	withClient(t, client)
 
-	out, err := execute(t, "auth", "status")
-	if err != nil {
-		t.Fatalf("execute() error = %v", err)
+	out, _, code := runCLI(t, "auth", "status")
+	if code != exitAuth {
+		t.Errorf("code = %d, want %d", code, exitAuth)
 	}
 	if !strings.Contains(out, "cached session is no longer valid") {
 		t.Errorf("output = %q", out)

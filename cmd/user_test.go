@@ -81,3 +81,23 @@ func TestUserHistory(t *testing.T) {
 		t.Errorf("output = %q", out)
 	}
 }
+
+func TestUserTimeRangeShorthands(t *testing.T) {
+	for arg, want := range map[string]string{"short": "short_term", "LONG": "long_term", "medium_term": "medium_term"} {
+		var got string
+		withClient(t, newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+			got = r.URL.Query().Get("time_range")
+			writeJSONFixture(t, w, spotify.Paging[spotify.Track]{})
+		}))
+
+		if _, err := execute(t, "user", "top-tracks", "--time-range", arg); err != nil {
+			t.Fatalf("execute(%q) error = %v", arg, err)
+		}
+		if got != want {
+			t.Errorf("time_range for %q = %q, want %q", arg, got, want)
+		}
+	}
+	if _, err := execute(t, "user", "top-tracks", "--time-range", "forever"); err == nil {
+		t.Error("execute() error = nil, want invalid time range error")
+	}
+}
