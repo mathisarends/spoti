@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -45,6 +46,21 @@ var queueShowCmd = &cobra.Command{
 	},
 }
 
+type queueAddError struct {
+	confirmed []string
+	failed    string
+	cause     error
+}
+
+func (e *queueAddError) Error() string {
+	if len(e.confirmed) == 0 {
+		return fmt.Sprintf("could not queue %s: %v", e.failed, e.cause)
+	}
+	return fmt.Sprintf("queued %s; could not confirm %s: %v", strings.Join(e.confirmed, ", "), e.failed, e.cause)
+}
+
+func (e *queueAddError) Unwrap() error { return e.cause }
+
 var queueAddCmd = &cobra.Command{
 	Use:   "add <uri...|search text...>",
 	Short: "Add tracks or episodes to the end of the queue",
@@ -72,7 +88,7 @@ is queued. Spotify's API cannot remove items from or clear the queue.`,
 		uris := make([]string, len(items))
 		for i, item := range items {
 			if err := client.AddToQueue(ctx, item.URI, deviceID); err != nil {
-				return err
+				return &queueAddError{confirmed: uris[:i], failed: item.URI, cause: err}
 			}
 			uris[i] = item.URI
 		}

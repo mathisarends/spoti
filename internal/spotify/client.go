@@ -36,7 +36,9 @@ func NewClient(app config.App) *Client {
 	if v := os.Getenv("SPOTI_API_BASE_URL"); v != "" {
 		baseURL = v
 	}
-	return &Client{auth: NewAuthenticator(app), http: http.DefaultClient, baseURL: baseURL}
+	// A redirect can turn a mutation into a GET whose success says nothing about the mutation.
+	httpClient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Client{auth: NewAuthenticator(app), http: httpClient, baseURL: baseURL}
 }
 
 // APIError is returned for any non-2xx response from the Spotify Web API.
@@ -56,10 +58,16 @@ func (e *APIError) Error() string {
 		return "Spotify Premium is required for playback control (" + base + ")"
 	case e.IsNoActiveDevice():
 		return "no active Spotify device: open Spotify on a device, or pass --device <name|id> (see `spoti device list`)"
+	case e.IsQuotaExceeded():
+		return base + " (Spotify API quota exceeded)"
 	case e.StatusCode == http.StatusTooManyRequests && e.RetryAfter > 0:
 		return fmt.Sprintf("%s (rate limited, retry after %s)", base, e.RetryAfter)
 	}
 	return base
+}
+
+func (e *APIError) IsQuotaExceeded() bool {
+	return e.StatusCode == http.StatusTooManyRequests && e.Reason == "QUOTA_EXCEEDED"
 }
 
 func (e *APIError) IsNoActiveDevice() bool {
@@ -106,7 +114,7 @@ func (c *Client) request(ctx context.Context, method, path string, query map[str
 	for attempt := 0; ; attempt++ {
 		respBody, err := c.do(ctx, method, path, query, payload, token)
 		var apiErr *APIError
-		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests && attempt < maxRateRetries && apiErr.RetryAfter <= maxRetryWait {
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests && !apiErr.IsQuotaExceeded() && attempt < maxRateRetries && apiErr.RetryAfter <= maxRetryWait {
 			select {
 			case <-time.After(apiErr.RetryAfter):
 				continue
@@ -156,7 +164,7 @@ func (c *Client) do(ctx context.Context, method, path string, query map[string]s
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, parseAPIError(resp, respBody)
 	}
 	return respBody, nil
@@ -179,7 +187,9 @@ func parseAPIError(resp *http.Response, body []byte) *APIError {
 	}
 	apiErr := &APIError{StatusCode: resp.StatusCode, Message: msg, Reason: parsed.Error.Reason}
 	if resp.StatusCode == http.StatusTooManyRequests {
-		apiErr.RetryAfter = defaultRetryGap
+		if !apiErr.IsQuotaExceeded() {
+			apiErr.RetryAfter = defaultRetryGap
+		}
 		if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs >= 0 {
 			apiErr.RetryAfter = time.Duration(secs) * time.Second
 		}
