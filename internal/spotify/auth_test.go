@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"testing"
 	"time"
 
@@ -189,5 +190,34 @@ func TestRequestTokenRejectsInvalidJSON(t *testing.T) {
 	_, err := auth.requestToken(context.Background(), url.Values{"grant_type": {"client_credentials"}})
 	if err == nil {
 		t.Error("requestToken() error = nil, want JSON decode error")
+	}
+}
+
+func TestLogoutDuringRefresh(t *testing.T) {
+	t.Setenv("SPOTI_CONFIG_DIR", t.TempDir())
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-release
+		writeJSON(t, w, map[string]any{"access_token": "new", "expires_in": 3600})
+	}))
+	defer srv.Close()
+	t.Setenv("SPOTI_TOKEN_URL", srv.URL)
+	if err := config.SaveTokens(config.Tokens{RefreshToken: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	refreshDone, logoutDone := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := NewAuthenticator(config.App{}).EnsureToken(context.Background()); refreshDone <- err }()
+	<-entered
+	go func() { logoutDone <- config.ClearTokens() }()
+	close(release)
+	if err := <-refreshDone; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-logoutDone; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.LoadTokens(); !os.IsNotExist(err) {
+		t.Fatalf("cached session after logout: %v", err)
 	}
 }

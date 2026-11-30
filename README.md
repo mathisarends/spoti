@@ -33,6 +33,10 @@ go install github.com/mathisarends/spoti@latest
    Credentials can also come from env vars instead of `auth setup`:
    `SPOTI_CLIENT_ID`, `SPOTI_CLIENT_SECRET`, `SPOTI_REDIRECT_URI`.
 
+   A local `.env` can supply those settings plus `SPOTI_DEVICE` and
+   `SPOTI_CONFIG_DIR`. Exported variables take precedence. All auth commands
+   use the selected profile, including status and logout.
+
 4. Log in:
 
    ```sh

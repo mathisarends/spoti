@@ -2,6 +2,9 @@ package cmd
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"os"
 	"time"
 
 	"github.com/mathisarends/spoti/internal/config"
@@ -73,6 +76,9 @@ var authStatusCmd = &cobra.Command{
 		notLoggedIn := &statusError{code: exitAuth, msg: "not logged in"}
 		tokens, err := config.LoadTokens()
 		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 			if written, err := writeJSON(cmd, map[string]any{"logged_in": false, "session_valid": false}); err != nil || written {
 				return firstError(err, notLoggedIn)
 			}
@@ -85,6 +91,10 @@ var authStatusCmd = &cobra.Command{
 		}
 		me, err := client.Me(cmd.Context())
 		if err != nil {
+			var apiErr *spotify.APIError
+			if !errors.Is(err, spotify.ErrInvalidGrant) && !(errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized) {
+				return err
+			}
 			if written, err := writeJSON(cmd, map[string]any{"logged_in": true, "session_valid": false, "scopes": tokens.Scope}); err != nil || written {
 				return firstError(err, notLoggedIn)
 			}

@@ -3,6 +3,7 @@ package spotify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,7 +51,12 @@ func (a *Authenticator) EnsureToken(ctx context.Context) (string, error) {
 	if time.Now().Unix() < tokens.ExpiresAt-60 {
 		return tokens.AccessToken, nil
 	}
-	refreshed, err := a.refresh(ctx, tokens.RefreshToken)
+	refreshed, err := config.UpdateTokens(ctx, func(current config.Tokens) (config.Tokens, error) {
+		if time.Now().Unix() < current.ExpiresAt-60 {
+			return current, nil
+		}
+		return a.refresh(ctx, current.RefreshToken)
+	})
 	if err != nil {
 		return "", err
 	}
@@ -91,8 +97,8 @@ func (a *Authenticator) Login(ctx context.Context) (config.Tokens, error) {
 	}
 	consentURL := authURL() + "?" + q.Encode()
 
-	fmt.Println("Open this URL to authorize spoti with Spotify:")
-	fmt.Println(consentURL)
+	fmt.Fprintln(os.Stderr, "Open this URL to authorize spoti with Spotify:")
+	fmt.Fprintln(os.Stderr, consentURL)
 	_ = openBrowser(consentURL)
 
 	select {
@@ -136,13 +142,14 @@ func (a *Authenticator) refresh(ctx context.Context, refreshToken string) (confi
 	if tokens.RefreshToken == "" {
 		tokens.RefreshToken = refreshToken
 	}
-	if err := config.SaveTokens(tokens); err != nil {
-		return tokens, err
-	}
 	return tokens, nil
 }
 
+var ErrInvalidGrant = errors.New("Spotify authorization grant expired or revoked")
+
 func (a *Authenticator) requestToken(ctx context.Context, form url.Values) (config.Tokens, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL(), strings.NewReader(form.Encode()))
 	if err != nil {
 		return config.Tokens{}, err
@@ -162,6 +169,10 @@ func (a *Authenticator) requestToken(ctx context.Context, form url.Values) (conf
 		return config.Tokens{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		var failure struct{ Error string }
+		if resp.StatusCode == http.StatusBadRequest && json.Unmarshal(body, &failure) == nil && failure.Error == "invalid_grant" {
+			return config.Tokens{}, ErrInvalidGrant
+		}
 		return config.Tokens{}, fmt.Errorf("token request failed: %s: %s", resp.Status, string(body))
 	}
 
