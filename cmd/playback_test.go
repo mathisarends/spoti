@@ -358,3 +358,51 @@ func TestStatePlaying(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitPlaybackTarget(t *testing.T) {
+	for _, tc := range []struct {
+		args     []string
+		wantPlay bool
+	}{
+		{[]string{"play"}, true}, {[]string{"toggle"}, true},
+		{[]string{"seek", "+10s"}, false}, {[]string{"shuffle", "toggle"}, false}, {[]string{"repeat"}, false},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var played bool
+			withClient(t, newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/me/player/devices":
+					writeJSONFixture(t, w, devicesFixture())
+				case "/me/player":
+					writeJSONFixture(t, w, spotify.PlaybackState{IsPlaying: true, Device: spotify.Device{ID: "d2"}})
+				case "/me/player/play":
+					played = true
+					if r.URL.Query().Get("device_id") != "d1" {
+						t.Error("wrong playback target")
+					}
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+				}
+			}))
+			_, err := execute(t, append(tc.args, "--device", "kitchen")...)
+			if (err == nil) != tc.wantPlay || played != tc.wantPlay {
+				t.Fatalf("played=%v err=%v", played, err)
+			}
+		})
+	}
+}
+
+func TestUnavailablePlaybackTargets(t *testing.T) {
+	withClient(t, newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/me/player/devices" {
+			t.Fatalf("unexpected request %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"devices":[{"id":null,"name":"TV"}]}`))
+	}))
+	for _, args := range [][]string{{"next", "--device", "TV"}, {"device", "transfer", "TV"}, {"play", "--type", "show", "podcast"}, {"play", "spotify:show:abc"}} {
+		if _, err := execute(t, args...); err == nil {
+			t.Errorf("%v unexpectedly succeeded", args)
+		}
+	}
+}

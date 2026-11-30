@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var playableKinds = []string{"track", "episode", "album", "artist", "playlist", "show"}
+var playableKinds = []string{"track", "episode", "album", "artist", "playlist"}
 
 var playCmd = &cobra.Command{
 	Use:     "play [uri|url|id|search text...]",
@@ -21,7 +21,7 @@ var playCmd = &cobra.Command{
 	Long: `Resume playback, or play an item or the top search hit.
 
 Without arguments, playback resumes (a no-op if already playing). A track or
-episode plays on its own; an album, artist, playlist, or show plays as a
+episode plays on its own; an album, artist, or playlist plays as a
 context. Anything that is not a URI, URL, or 22-character ID is searched for
 (as --type, default track) and the top hit is played. Several track/episode
 references play as one list.
@@ -35,10 +35,10 @@ If no device is active and exactly one is online, playback starts there.`,
   spoti play https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv --device kitchen`,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		kind, _ := cmd.Flags().GetString("type")
-		kind, ok := normalizeKind(kind, playableKinds...)
+		requestedKind, _ := cmd.Flags().GetString("type")
+		kind, ok := normalizeKind(requestedKind, playableKinds...)
 		if !ok {
-			return usageErrorf("invalid --type %q (want %s)", kind, strings.Join(playableKinds, "|"))
+			return usageErrorf("invalid --type %q (want %s)", requestedKind, strings.Join(playableKinds, "|"))
 		}
 		shuffle, _ := cmd.Flags().GetBool("shuffle")
 		client, err := newClient()
@@ -58,7 +58,7 @@ If no device is active and exactly one is online, playback starts there.`,
 			if err != nil {
 				return err
 			}
-			if state.IsPlaying && !shuffle {
+			if state.IsPlaying && matchesPlaybackDevice(state, deviceID) && !shuffle {
 				return writeResult(cmd, "Already playing.", map[string]any{"already": true})
 			}
 		} else {
@@ -80,7 +80,7 @@ If no device is active and exactly one is online, playback starts there.`,
 		if err != nil {
 			var apiErr *spotify.APIError
 			if errors.As(err, &apiErr) && apiErr.IsRestrictionViolated() {
-				if state, stateErr := client.PlaybackState(ctx); stateErr == nil && state.IsPlaying && len(items) == 0 {
+				if state, stateErr := client.PlaybackState(ctx); stateErr == nil && matchesPlaybackDevice(state, deviceID) && state.IsPlaying && len(items) == 0 && (!shuffle || shuffleErr == nil) {
 					return writeResult(cmd, "Already playing.", map[string]any{"already": true})
 				}
 				return &hintError{"cannot start playback: Spotify restricted this command on the selected device", err}
@@ -116,6 +116,22 @@ If no device is active and exactly one is online, playback starts there.`,
 		}
 		return writeResult(cmd, message+".", fields)
 	},
+}
+
+func matchesPlaybackDevice(state *spotify.PlaybackState, deviceID string) bool {
+	return deviceID == "" || state.Device.ID == deviceID
+}
+
+// Spotify exposes playback state only for the active device.
+func playbackStateFor(ctx context.Context, client *spotify.Client, deviceID string) (*spotify.PlaybackState, error) {
+	state, err := client.PlaybackState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !matchesPlaybackDevice(state, deviceID) {
+		return nil, fmt.Errorf("playback state is unavailable for inactive device %q", deviceID)
+	}
+	return state, nil
 }
 
 func playOptionsFor(items []resolvedItem, deviceID string) (spotify.PlayOptions, error) {
@@ -156,7 +172,7 @@ func pause(cmd *cobra.Command, client *spotify.Client, deviceID string) error {
 	if err := client.Pause(ctx, deviceID); err != nil {
 		var apiErr *spotify.APIError
 		if errors.As(err, &apiErr) && apiErr.IsRestrictionViolated() {
-			if state, stateErr := client.PlaybackState(ctx); stateErr == nil && !state.IsPlaying {
+			if state, stateErr := client.PlaybackState(ctx); stateErr == nil && matchesPlaybackDevice(state, deviceID) && !state.IsPlaying {
 				return writeResult(cmd, "Already paused.", map[string]any{"already": true})
 			}
 			return &hintError{"cannot pause playback: Spotify restricted this command on the selected device", err}
@@ -184,7 +200,7 @@ var toggleCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if state.IsPlaying {
+		if state.IsPlaying && matchesPlaybackDevice(state, deviceID) {
 			return pause(cmd, client, deviceID)
 		}
 		fallbackDevice, err := startPlayback(ctx, client, spotify.PlayOptions{DeviceID: deviceID})
@@ -264,7 +280,7 @@ var seekCmd = &cobra.Command{
 			return err
 		}
 		if sign != 0 {
-			state, err := client.PlaybackState(ctx)
+			state, err := playbackStateFor(ctx, client, deviceID)
 			if err != nil {
 				return err
 			}
@@ -417,7 +433,7 @@ var shuffleCmd = &cobra.Command{
 		}
 		var on bool
 		if len(args) == 0 || args[0] == "toggle" {
-			state, err := client.PlaybackState(ctx)
+			state, err := playbackStateFor(ctx, client, deviceID)
 			if err != nil {
 				return err
 			}
@@ -462,8 +478,12 @@ var repeatCmd = &cobra.Command{
 			return err
 		}
 		ctx := cmd.Context()
+		deviceID, err := resolveDevice(ctx, cmd, client)
+		if err != nil {
+			return err
+		}
 		if len(args) == 0 {
-			state, err := client.PlaybackState(ctx)
+			state, err := playbackStateFor(ctx, client, deviceID)
 			if err != nil {
 				return err
 			}
@@ -477,10 +497,7 @@ var repeatCmd = &cobra.Command{
 		if alias, ok := repeatAliases[mode]; ok {
 			mode = alias
 		}
-		deviceID, err := resolveDevice(ctx, cmd, client)
-		if err != nil {
-			return err
-		}
+
 		if err := client.SetRepeat(ctx, mode, deviceID); err != nil {
 			return err
 		}

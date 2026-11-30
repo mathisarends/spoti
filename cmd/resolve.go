@@ -168,24 +168,37 @@ func resolveDevice(ctx context.Context, cmd *cobra.Command, client *spotify.Clie
 }
 
 func matchDevice(devices []spotify.Device, value string) (spotify.Device, error) {
-	var partial []spotify.Device
+	var exact, partial []spotify.Device
 	for _, d := range devices {
-		if d.ID == value || strings.EqualFold(d.Name, value) {
-			return d, nil
+		if value != "" && d.ID == value {
+			return addressableDevice(d)
 		}
-		if strings.Contains(strings.ToLower(d.Name), strings.ToLower(value)) {
+		if strings.EqualFold(d.Name, value) {
+			exact = append(exact, d)
+		} else if strings.Contains(strings.ToLower(d.Name), strings.ToLower(value)) {
 			partial = append(partial, d)
 		}
 	}
+	matches := partial
+	if len(exact) > 0 {
+		matches = exact
+	}
 	switch {
-	case len(partial) == 1:
-		return partial[0], nil
-	case len(partial) > 1:
-		return spotify.Device{}, fmt.Errorf("device %q is ambiguous: %s", value, deviceNames(partial))
+	case len(matches) == 1:
+		return addressableDevice(matches[0])
+	case len(matches) > 1:
+		return spotify.Device{}, fmt.Errorf("device %q is ambiguous: %s", value, deviceNames(matches))
 	case len(devices) == 0:
 		return spotify.Device{}, errNoDevicesOnline
 	}
 	return spotify.Device{}, fmt.Errorf("no device matches %q (available: %s)", value, deviceNames(devices))
+}
+
+func addressableDevice(device spotify.Device) (spotify.Device, error) {
+	if device.ID == "" {
+		return spotify.Device{}, fmt.Errorf("Spotify did not supply a device ID for %q", device.Name)
+	}
+	return device, nil
 }
 
 var errNoDevicesOnline = errors.New("no Spotify devices are online: open Spotify on a phone, computer, or speaker first")
@@ -216,8 +229,12 @@ func startPlayback(ctx context.Context, client *spotify.Client, opts spotify.Pla
 	case 0:
 		return nil, &hintError{errNoDevicesOnline.Error(), err}
 	case 1:
-		opts.DeviceID = devices[0].ID
-		return &devices[0], client.Play(ctx, opts)
+		device, err := addressableDevice(devices[0])
+		if err != nil {
+			return nil, err
+		}
+		opts.DeviceID = device.ID
+		return &device, client.Play(ctx, opts)
 	}
 	return nil, &hintError{"no active Spotify device; pick one with --device: " + deviceNames(devices), err}
 }
