@@ -86,7 +86,8 @@ never used, since these commands modify playlists.
 **Devices** (`--device`, `device transfer`) match by ID, exact name, or a unique
 part of the name, case-insensitive. Set `SPOTI_DEVICE` to choose a default
 device. When no device is active and exactly one is online, `play` starts
-there instead of failing.
+there instead of failing. Reading repeat or shuffle state and seeking relatively
+require the selected device to be active. To play a podcast, pass an episode.
 
 ## Commands
 
