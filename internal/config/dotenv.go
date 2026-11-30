@@ -6,10 +6,8 @@ import (
 	"strings"
 )
 
-// loadDotEnv reads .env from the current directory and applies any
-// SPOTI_ vars it finds, without overriding vars already set in the
-// environment.
-func loadDotEnv() {
+// LoadDotEnv loads supported CLI settings before commands select their profile.
+func LoadDotEnv() {
 	f, err := os.Open(".env")
 	if err != nil {
 		return
@@ -27,6 +25,11 @@ func loadDotEnv() {
 			continue
 		}
 		key = strings.TrimSpace(key)
+		switch key {
+		case "SPOTI_CLIENT_ID", "SPOTI_CLIENT_SECRET", "SPOTI_REDIRECT_URI", "SPOTI_DEVICE", "SPOTI_CONFIG_DIR":
+		default:
+			continue
+		}
 		value = strings.Trim(strings.TrimSpace(value), `"'`)
 		if _, set := os.LookupEnv(key); !set {
 			_ = os.Setenv(key, value)

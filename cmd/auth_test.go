@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -113,5 +115,36 @@ func TestAuthLogout(t *testing.T) {
 	}
 	if _, err := config.LoadTokens(); err == nil {
 		t.Error("LoadTokens() after logout error = nil, want error")
+	}
+}
+
+func TestAuthStatusServiceUnavailable(t *testing.T) {
+	withClient(t, newFakeClient(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	out, stderr, code := runCLI(t, "auth", "status", "--json")
+	if code != exitFailure || out != "" || !strings.Contains(stderr, "503") {
+		t.Fatalf("out=%q stderr=%q exit=%d", out, stderr, code)
+	}
+}
+
+func TestLogoutUsesDotenvProfile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	profile := t.TempDir()
+	t.Setenv("SPOTI_CONFIG_DIR", profile)
+	if err := config.SaveTokens(config.Tokens{AccessToken: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".env", []byte("SPOTI_CONFIG_DIR="+profile), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Unsetenv("SPOTI_CONFIG_DIR"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if _, err := execute(t, "auth", "logout"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(profile, "tokens.json")); !os.IsNotExist(err) {
+		t.Fatalf("token after logout: %v", err)
 	}
 }

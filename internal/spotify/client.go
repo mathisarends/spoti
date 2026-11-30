@@ -90,7 +90,10 @@ func (e *AuthError) Unwrap() error { return e.Err }
 func (c *Client) request(ctx context.Context, method, path string, query map[string]string, body, out any) error {
 	token, err := c.auth.EnsureToken(ctx)
 	if err != nil {
-		return &AuthError{Err: err}
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrInvalidGrant) {
+			return &AuthError{Err: err}
+		}
+		return err
 	}
 
 	var payload []byte

@@ -39,6 +39,7 @@ Devices (--device) and playlists can be referenced by name.`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		config.LoadDotEnv()
 		commandStarted = true
 		return nil
 	},

@@ -1,10 +1,13 @@
 package config
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"github.com/gofrs/flock"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 const (
@@ -53,7 +56,6 @@ var ErrNoClientID = errors.New("no Spotify client ID configured: run `spoti auth
 
 // Env vars (SPOTI_CLIENT_ID, SPOTI_CLIENT_SECRET, SPOTI_REDIRECT_URI) win over the config file.
 func LoadApp() (App, error) {
-	loadDotEnv()
 	app := App{RedirectURI: defaultRedirectURI}
 
 	dir, err := Dir()
@@ -106,26 +108,68 @@ func LoadTokens() (Tokens, error) {
 	return t, err
 }
 
-func SaveTokens(t Tokens) error {
+// UpdateTokens serializes read/refresh/write against login and logout across processes.
+func UpdateTokens(ctx context.Context, update func(Tokens) (Tokens, error)) (Tokens, error) {
+	var result Tokens
+	err := withTokenLock(ctx, func(path string) error {
+		current, err := LoadTokens()
+		if err != nil {
+			return err
+		}
+		result, err = update(current)
+		if err != nil || current == result {
+			return err
+		}
+		return writeTokens(path, result)
+	})
+	return result, err
+}
+
+func withTokenLock(ctx context.Context, action func(string) error) error {
 	dir, err := Dir()
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(t, "", "  ")
+	path := filepath.Join(dir, tokenFile)
+	lock := flock.New(path + ".lock")
+	ok, err := lock.TryLockContext(ctx, 25*time.Millisecond)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, tokenFile), data, 0o600)
+	if !ok {
+		return ctx.Err()
+	}
+	defer func() { _ = lock.Unlock() }()
+	return action(path)
+}
+
+func SaveTokens(t Tokens) error {
+	return withTokenLock(context.Background(), func(path string) error { return writeTokens(path, t) })
+}
+
+func writeTokens(path string, t Tokens) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".tokens-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(t)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func ClearTokens() error {
-	dir, err := Dir()
-	if err != nil {
+	return withTokenLock(context.Background(), func(path string) error {
+		err := os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		return err
-	}
-	err = os.Remove(filepath.Join(dir, tokenFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	})
 }
