@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mathisarends/spoti/internal/config"
@@ -64,8 +65,31 @@ func run(args []string) int {
 		return code
 	}
 	asJSON, _ := rootCmd.PersistentFlags().GetBool("json")
+	if cmd == rootCmd && !commandStarted {
+		asJSON = jsonFlagBeforeDispatch(args)
+	}
 	reportError(rootCmd.ErrOrStderr(), err, code, asJSON, cmd.CommandPath())
 	return code
+}
+
+// Unknown top-level commands fail before Cobra parses persistent flags.
+func jsonFlagBeforeDispatch(args []string) bool {
+	enabled := false
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--json" {
+			enabled = true
+			continue
+		}
+		if raw, ok := strings.CutPrefix(arg, "--json="); ok {
+			if value, err := strconv.ParseBool(raw); err == nil {
+				enabled = value
+			}
+		}
+	}
+	return enabled
 }
 
 var (
