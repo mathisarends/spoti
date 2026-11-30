@@ -77,7 +77,7 @@ The type can be omitted when the item is given as a URI or URL.`,
 			if written, err := writeJSON(cmd, p); written || err != nil {
 				return err
 			}
-			printf(cmd, "%s  %s by %s (%d tracks)\n", outputURI("playlist", p.ID, p.URI), p.Name, p.Owner.DisplayName, p.Tracks.Total)
+			printf(cmd, "%s  %s by %s%s\n", outputURI("playlist", p.ID, p.URI), p.Name, p.Owner.DisplayName, playlistCount(*p))
 		case "show":
 			s, err := client.GetShow(ctx, id)
 			if err != nil {

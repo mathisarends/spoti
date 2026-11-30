@@ -101,3 +101,13 @@ func TestUserTimeRangeShorthands(t *testing.T) {
 		t.Error("execute() error = nil, want invalid time range error")
 	}
 }
+
+func TestHistoryJSONPreservesTimestampsAndCursors(t *testing.T) {
+	withClient(t, newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"items":[{"track":{"id":"t"},"played_at":"2026-03-16T08:30:00Z"}],"cursors":{"before":"1000"}}`))
+	}))
+	out, err := execute(t, "user", "history", "--json")
+	if err != nil || !strings.Contains(out, "2026-03-16T08:30:00Z") || !strings.Contains(out, `"before":"1000"`) || strings.Contains(out, `"total"`) {
+		t.Fatalf("history=%s, err=%v", out, err)
+	}
+}

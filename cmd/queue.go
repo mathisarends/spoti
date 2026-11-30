@@ -14,7 +14,7 @@ var queueShowCmd = &cobra.Command{
 	Short:   "Show the currently playing item and the upcoming queue",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, err := limitValue(cmd)
+		limit, err := limitValue(cmd, 50)
 		if err != nil {
 			return err
 		}

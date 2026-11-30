@@ -58,7 +58,7 @@ func TestSearchRejectsInvalidPaging(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"search", "track", "query", "--limit", "0"},
-		{"search", "track", "query", "--limit", "51"},
+		{"search", "track", "query", "--limit", "11"},
 		{"search", "track", "query", "--offset", "-1"},
 	} {
 		if _, err := execute(t, args...); err == nil {

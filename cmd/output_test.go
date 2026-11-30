@@ -15,16 +15,16 @@ func TestReadCommandsSupportJSON(t *testing.T) {
 			writeJSONFixture(t, w, spotify.SearchResult{Tracks: &spotify.Paging[spotify.Track]{Items: []spotify.Track{{ID: "t1"}}}})
 		case "/me/playlists":
 			writeJSONFixture(t, w, spotify.Paging[spotify.Playlist]{Items: []spotify.Playlist{{ID: "p1"}}})
-		case "/playlists/p1/tracks":
+		case "/playlists/p1/items":
 			writeJSONFixture(t, w, spotify.Paging[spotify.PlaylistTrackItem]{Items: []spotify.PlaylistTrackItem{{Track: spotify.Track{ID: "t1"}}}})
 		case "/me/tracks":
 			writeJSONFixture(t, w, map[string]any{"items": []any{map[string]any{"track": spotify.Track{ID: "t1"}}}})
 		case "/me/albums":
 			writeJSONFixture(t, w, map[string]any{"items": []any{map[string]any{"album": spotify.Album{ID: "a1"}}}})
 		case "/me/shows":
-			writeJSONFixture(t, w, spotify.Paging[spotify.Show]{Items: []spotify.Show{{ID: "s1"}}})
+			_, _ = w.Write([]byte(`{"items":[{"show":{"id":"s1"}}]}`))
 		case "/me/episodes":
-			writeJSONFixture(t, w, spotify.Paging[spotify.Episode]{Items: []spotify.Episode{{ID: "e1"}}})
+			_, _ = w.Write([]byte(`{"items":[{"episode":{"id":"e1"}}]}`))
 		case "/me":
 			writeJSONFixture(t, w, spotify.User{ID: "me"})
 		case "/me/top/tracks":

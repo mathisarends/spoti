@@ -14,9 +14,7 @@ func TestPlaylistList(t *testing.T) {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		writeJSONFixture(t, w, spotify.Paging[spotify.Playlist]{Items: []spotify.Playlist{
-			{ID: "p1", Name: "Mix", Tracks: struct {
-				Total int `json:"total"`
-			}{Total: 5}},
+			{ID: "p1", Name: "Mix", Tracks: &spotify.PlaylistSummary{Total: 5}},
 		}})
 	})
 	withClient(t, client)
@@ -32,7 +30,7 @@ func TestPlaylistList(t *testing.T) {
 
 func TestPlaylistTracks(t *testing.T) {
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/playlists/p1/tracks" {
+		if r.URL.Path != "/playlists/p1/items" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		writeJSONFixture(t, w, spotify.Paging[spotify.PlaylistTrackItem]{Items: []spotify.PlaylistTrackItem{
@@ -56,7 +54,7 @@ func TestPlaylistCreate(t *testing.T) {
 		switch r.URL.Path {
 		case "/me":
 			writeJSONFixture(t, w, spotify.User{ID: "user1"})
-		case "/users/user1/playlists":
+		case "/me/playlists":
 			decodeJSONFixture(t, r, &gotBody)
 			writeJSONFixture(t, w, spotify.Playlist{ID: "new-id", Name: "My Mix"})
 		default:
@@ -85,9 +83,9 @@ func TestPlaylistAddRemoveReplace(t *testing.T) {
 		wantPath   string
 		wantOut    string
 	}{
-		{"add", []string{"playlist", "add", "spotify:playlist:p1", "spotify:track:1"}, http.MethodPost, "/playlists/p1/tracks", "Added spotify:track:1 to spotify:playlist:p1."},
-		{"remove", []string{"playlist", "remove", "spotify:playlist:p1", "spotify:track:1"}, http.MethodDelete, "/playlists/p1/tracks", "Removed 1 occurrence of spotify:track:1"},
-		{"replace", []string{"playlist", "replace", "spotify:playlist:p1", "spotify:track:1"}, http.MethodPut, "/playlists/p1/tracks", "with 1 item."},
+		{"add", []string{"playlist", "add", "spotify:playlist:p1", "spotify:track:1"}, http.MethodPost, "/playlists/p1/items", "Added spotify:track:1 to spotify:playlist:p1."},
+		{"remove", []string{"playlist", "remove", "spotify:playlist:p1", "spotify:track:1"}, http.MethodDelete, "/playlists/p1/items", "Removed 1 occurrence of spotify:track:1"},
+		{"replace", []string{"playlist", "replace", "spotify:playlist:p1", "spotify:track:1"}, http.MethodPut, "/playlists/p1/items", "with 1 item."},
 	}
 
 	for _, tt := range tests {
@@ -199,7 +197,7 @@ func TestPlaylistDelete(t *testing.T) {
 	if _, err := execute(t, "playlist", "delete", "spotify:playlist:p1", "--yes"); err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if gotMethod != http.MethodDelete || gotPath != "/playlists/p1/followers" {
+	if gotMethod != http.MethodDelete || gotPath != "/me/library" {
 		t.Errorf("got %s %s", gotMethod, gotPath)
 	}
 }
@@ -234,7 +232,7 @@ func TestPlaylistAddByNameDefaultsToCurrentTrack(t *testing.T) {
 		t.Fatalf("execute() error = %v", err)
 	}
 	uris, _ := gotBody["uris"].([]any)
-	if gotPath != "/playlists/p1/tracks" || len(uris) != 1 || uris[0] != "spotify:track:t1" {
+	if gotPath != "/playlists/p1/items" || len(uris) != 1 || uris[0] != "spotify:track:t1" {
 		t.Errorf("path = %q, body = %+v", gotPath, gotBody)
 	}
 	if !strings.Contains(out, "Added Song — A (spotify:track:t1) to Road Trip (spotify:playlist:p1).") {

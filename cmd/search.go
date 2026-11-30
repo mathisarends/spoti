@@ -25,7 +25,7 @@ Multi-word queries need no quoting. Spotify field filters work too, e.g.
 			return usageErrorf("unknown search type %q (want %s)", args[0], strings.Join(searchKinds, "|"))
 		}
 		query := strings.Join(args[1:], " ")
-		limit, offset, err := pageValues(cmd)
+		limit, offset, err := pageValues(cmd, 10)
 		if err != nil {
 			return err
 		}
@@ -99,6 +99,6 @@ Multi-word queries need no quoting. Spotify field filters work too, e.g.
 }
 
 func init() {
-	addPageFlags(searchCmd, 10)
+	addPageFlags(searchCmd, 10, 10)
 	rootCmd.AddCommand(searchCmd)
 }

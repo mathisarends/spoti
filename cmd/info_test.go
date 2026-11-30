@@ -18,7 +18,7 @@ func TestInfoCmd(t *testing.T) {
 		{"track", "/tracks/1", spotify.Track{ID: "1", Name: "Song", Artists: []spotify.Artist{{Name: "Artist"}}, Album: spotify.Album{Name: "Album"}}, "spotify:track:1  Song — Artist"},
 		{"album", "/albums/1", spotify.Album{ID: "1", Name: "Album", Artists: []spotify.Artist{{Name: "Artist"}}, ReleaseDate: "2020"}, "spotify:album:1  Album — Artist (2020)"},
 		{"artist", "/artists/1", spotify.Artist{ID: "1", Name: "Artist"}, "spotify:artist:1  Artist"},
-		{"playlist", "/playlists/1", spotify.Playlist{ID: "1", Name: "PL"}, "spotify:playlist:1  PL by  (0 tracks)"},
+		{"playlist", "/playlists/1", spotify.Playlist{ID: "1", Name: "PL"}, "spotify:playlist:1  PL by "},
 		{"show", "/shows/1", spotify.Show{ID: "1", Name: "Show", Publisher: "Pub"}, "spotify:show:1  Show — Pub"},
 		{"episode", "/episodes/1", spotify.Episode{ID: "1", Name: "Ep"}, "spotify:episode:1  Ep"},
 	}

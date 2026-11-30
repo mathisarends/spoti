@@ -223,7 +223,7 @@ func TestLikeCurrentTrack(t *testing.T) {
 			writeJSONFixture(t, w, spotify.PlaybackState{IsPlaying: true, Item: &spotify.Track{ID: "t1", Name: "Song", Artists: []spotify.Artist{{Name: "A"}}}})
 			return
 		}
-		gotIDs = r.URL.Query().Get("ids")
+		gotIDs = r.URL.Query().Get("uris")
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -231,7 +231,7 @@ func TestLikeCurrentTrack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if gotIDs != "t1" || !strings.Contains(out, "Saved Song — A (spotify:track:t1) to your library.") {
+	if gotIDs != "spotify:track:t1" || !strings.Contains(out, "Saved Song — A (spotify:track:t1) to your library.") {
 		t.Errorf("ids = %q, output = %q", gotIDs, out)
 	}
 }
