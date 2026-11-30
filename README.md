@@ -1,8 +1,8 @@
 # spoti
 
-A Spotify CLI, backed by the official Spotify Web API instead of cookie
-scraping. Command layout follows [spogo](https://spogo.sh/commands.html);
-API coverage follows [spotifyify](https://github.com/mathisarends/spotifyify).
+An agent-first Spotify CLI, backed by the official Spotify Web API instead of
+cookie scraping: a small, uniform command set that behaves predictably. API
+coverage follows [spotifyify](https://github.com/mathisarends/spotifyify).
 
 ## Install
 
@@ -33,8 +33,8 @@ go install github.com/mathisarends/spoti@latest
    Credentials can also come from env vars instead of `auth setup`:
    `SPOTI_CLIENT_ID`, `SPOTI_CLIENT_SECRET`, `SPOTI_REDIRECT_URI`.
 
-   A local `.env` can supply those settings plus `SPOTI_DEVICE` and
-   `SPOTI_CONFIG_DIR`. Exported variables take precedence. All auth commands
+   A local `.env` can supply those settings plus `SPOTI_CONFIG_DIR`.
+   Exported variables take precedence. All auth commands
    use the selected profile, including status and logout.
 
 4. Log in:
@@ -51,104 +51,133 @@ go install github.com/mathisarends/spoti@latest
 ## Quick start
 
 ```sh
-spoti play bohemian rhapsody           # search and play the top track hit
-spoti play daft punk -t artist --shuffle
-spoti play -t playlist road trip       # your own playlist by name, else catalog
-spoti pause                            # or: toggle, next/skip, prev/back
-spoti volume -10                       # relative; also 40, +5, 80%
-spoti seek 1:30                        # also +30s, -10s, 90000
-spoti like                             # save the current track
-spoti queue add mr brightside
-spoti playlist add "Road Trip"         # add the current track
-spoti device transfer kitchen          # device by (part of its) name
-spoti status                           # aliases: now, np
+spoti catalog search "bohemian rhapsody" --type track
+spoti player play spotify:track:4u7EnebtmKWzUH433cf5Qv
+spoti player set --volume 40 --shuffle on
+spoti player seek 1m30s
+spoti library add --current
+spoti queue add spotify:track:4u7EnebtmKWzUH433cf5Qv
+spoti playlist list                       # find the playlist's URI
+spoti playlist add spotify:playlist:37i9dQZF1DXcBWIGoYBM5M --current
+spoti device list                         # find the device's ID
+spoti device transfer 0d1841b0976bae2a3a310dd74c0f3df354899bc8
 ```
 
-## Referring to things
+## Rules
 
-**Items** (tracks, albums, artists, playlists, shows, episodes) can be given as
-any of these:
+1. **Only `catalog search` takes free text.** Everything else takes a Spotify
+   URI or `https://open.spotify.com` URL, and devices are always IDs. Look them
+   up with `catalog search`, `playlist list`, or `device list` first.
+2. **Nothing is guessed.** A command acts on exactly what it was given. The
+   playing item is used only with `--current`, and no device is ever picked on
+   your behalf.
+3. **All input is validated before anything changes.** `playlist replace` and
+   `playlist delete` additionally require `--yes`.
+4. **Every command answers in the same JSON envelope** with `--json`.
+5. **Commands set a state instead of toggling it**, and units are explicit:
+   `90s` or `1m30s`, volume `0..100`, `on` or `off`.
 
-```text
-spotify:track:2JiDi0qAXsPwhPqA2qaKGt
-https://open.spotify.com/track/2JiDi0qAXsPwhPqA2qaKGt?si=...
-2JiDi0qAXsPwhPqA2qaKGt                 # bare 22-character ID
-bohemian rhapsody                      # search text (play, queue add, like, unlike, playlist add)
-```
-
-Search text needs no quoting; the top hit of the type given by `--type`
-(default `track`) is used, and the confirmation names what was picked.
-
-**Playlists** in `playlist ...` commands can also be referenced by the exact,
-case-insensitive name of one of your playlists. Partial matches are suggested,
-never used, since these commands modify playlists.
-
-**Devices** (`--device`, `device transfer`) match by ID, exact name, or a unique
-part of the name, case-insensitive. Set `SPOTI_DEVICE` to choose a default
-device. When no device is active and exactly one is online, `play` starts
-there instead of failing. Reading repeat or shuffle state and seeking relatively
-require the selected device to be active. To play a podcast, pass an episode.
+There are no aliases, and flags mean the same thing on every command.
 
 ## Commands
 
-Run `spoti <command> --help` for flags and examples. Playback commands are
-top-level.
+| Command                                            | What it does                                                        |
+| -------------------------------------------------- | ------------------------------------------------------------------- |
+| `player status`                                    | What is playing, where, and with which settings                     |
+| `player play <ref...>`                             | Play tracks and episodes, or one album, artist, or playlist         |
+| `player resume` / `pause`                          | Reach that state; `already` tells whether it was already there      |
+| `player next` / `prev`                             | Skip forward or back                                                |
+| `player seek <position>`                           | Jump to an absolute position                                        |
+| `player set`                                       | `--volume 0..100`, `--shuffle on\|off`, `--repeat off\|track\|context` |
+| `queue list`                                       | Items that play next                                                |
+| `queue add <ref...>`                               | Append tracks or episodes                                           |
+| `catalog search <query> --type <type>`             | Search by text; supports filters such as `artist:` and `year:`      |
+| `catalog get <ref>`                                | One track, album, artist, playlist, show, or episode                |
+| `catalog items <ref>`                              | What an album, artist, playlist, or show contains                   |
+| `library list --type <type>`                       | Saved tracks, albums, shows, or episodes                            |
+| `library add\|remove\|contains <ref...>\|--current` | Change or check what is saved                                       |
+| `playlist list`                                    | Playlists you own or follow                                         |
+| `playlist create <name>`                           | `--description`, `--visibility public\|private` (default private)   |
+| `playlist update <playlist>`                       | `--name`, `--description`, `--visibility`                           |
+| `playlist add <playlist> <ref...>\|--current`      | Add items, at the end or at `--position`                            |
+| `playlist remove <playlist> <ref...>\|--current`   | Remove every occurrence of items                                    |
+| `playlist replace <playlist> <ref...> --yes`       | Overwrite the contents                                              |
+| `playlist delete <playlist> --yes`                 | Remove the playlist from your library (Spotify has no real delete)  |
+| `device list`                                      | Online devices                                                      |
+| `device transfer <device-id>`                      | Move playback (`--no-play` keeps it paused)                         |
+| `user top --type track\|artist`                    | Most played, `--time-range short\|medium\|long`                     |
+| `user history`                                     | Recently played tracks                                              |
+| `auth setup` / `login` / `status` / `logout`       | Manage the login; `status` fails with `not_logged_in`               |
 
-| Command                                              | Aliases                     | What it does                                                                     |
-| ---------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------- |
-| `play [item...\|search text]`                        | `resume`                    | Resume, or play an item or the top search hit. `-t/--type`, `--shuffle`.         |
-| `pause`                                              |                             | Pause (no-op if already paused).                                                 |
-| `toggle`                                             |                             | Play/pause.                                                                      |
-| `next` / `prev`                                      | `skip` / `previous`, `back` | Skip forward or back.                                                            |
-| `seek <position>`                                    |                             | `90000` ms, `1:30`, `1:02:03`, `90s`; `+`/`-` for relative.                      |
-| `volume [0-100\|+N\|-N]`                             | `vol`                       | Show or set volume; relative changes are clamped to 0-100.                       |
-| `shuffle [on\|off\|toggle]`                          |                             | Show or set shuffle.                                                             |
-| `repeat [off\|track\|context]`                       |                             | Show or set repeat (`one` = track, `all` = context).                             |
-| `status`                                             | `now`, `current`, `np`      | What is playing, where, and how.                                                 |
-| `like` / `unlike [track...\|search text]`            | `save` / `unsave`           | Save or remove tracks; without args, the current track.                          |
-| `queue show`                                         | `queue ls`                  | Current item and upcoming queue (`--limit`).                                     |
-| `queue add <item...\|search text>`                   |                             | Append tracks or episodes to the queue.                                          |
-| `search <type> <query...>`                           |                             | Search the catalog (`--limit`, `--offset`); supports `artist:`, `year:` filters. |
-| `info [type] <item>`                                 |                             | Fetch one item; the type can be omitted for URIs and URLs.                       |
-| `library list <tracks\|albums\|shows\|episodes>`     | `lib ls`                    | Saved items (`--limit`, `--offset`).                                             |
-| `library save\|remove <tracks\|albums> <id...>`      | `add` / `rm`                | Save or remove items by reference.                                               |
-| `playlist list`                                      | `pl ls`                     | Playlists you own or follow.                                                     |
-| `playlist tracks <playlist>`                         | `show`                      | Items in a playlist (`--limit`, `--offset`).                                     |
-| `playlist create <name...>`                          |                             | Private unless `--public`; `--description`.                                      |
-| `playlist add <playlist> [item...\|search text]`     |                             | Add items; without items, the current track. `--position`.                      |
-| `playlist remove <playlist> [item...]`               | `rm`                        | Remove every occurrence; without items, the current track. No search text.      |
-| `playlist replace <playlist> <item...>`              |                             | Replace all items (at least one required).                                       |
-| `playlist delete <playlist> --yes`                   | `unfollow`                  | Unfollow (Spotify's delete). Refuses without `--yes`.                            |
-| `device list`                                        | `ls`                        | Online devices; `*` marks the active one.                                        |
-| `device transfer <device>`                           | `set`, `switch`, `use`      | Move playback (`--no-play` to keep it paused).                                   |
-| `user me` / `top-tracks` / `top-artists` / `history` |                             | Profile, top items (`--time-range short\|medium\|long`), recently played.        |
-| `auth setup` / `login` / `status` / `logout`         |                             | Manage the login; `auth status` exits 3 when not logged in.                      |
+Player and queue commands that change something take `--device <id>`; without it
+they act on the active device. If there is none, the error lists the online ones.
 
-Controlling playback requires Spotify Premium. Spotify's API cannot remove
-items from the queue or clear it.
+Controlling playback requires Spotify Premium. Spotify's API cannot remove items
+from the queue, and lists only the items of playlists you may access.
 
-## Scripting and agents
+## JSON contract
 
-- `--json` on any command prints JSON on stdout. Read commands return Spotify
-  objects (search supports up to 10 results per page; history uses timestamps and cursors).
-  Offset-based lists include `items`, `total`, `limit`,
-  and `offset`. State-changing commands return `{"ok": true, "message": "...", ...}`
-  with the URIs involved.
-- Errors go to stderr as `error: <message>`, with a hint on how to fix it.
-  With `--json` they are `{"ok": false, "error": {"message", "exit_code", "reason", "status"}}`,
-  where `reason` is `no_active_device`, `premium_required`, `not_found`,
-  `rate_limited`, `usage`, `auth`, or `network` when one applies.
-- `-q/--quiet` suppresses confirmation messages.
-- Empty results print `No results.` to stderr with exit status 0.
-- Rate-limited requests (HTTP 429) are retried automatically after a short wait.
+`spoti --help --json` returns the whole command tree with arguments, flags, and
+the effect of every command: `read`, `idempotent`, or `non_idempotent`. It works
+on every command, and so does `--json` everywhere else.
 
-| Exit code | Meaning                                                         |
-| --------- | --------------------------------------------------------------- |
-| 0         | Success                                                         |
-| 1         | Spotify or other failure (no device, not Premium, not found, …) |
-| 2         | Usage error: unknown command, bad flag, or invalid argument     |
-| 3         | Not logged in, session expired, or no client ID configured      |
-| 4         | Network error or timeout                                        |
+Success goes to stdout, errors go to stderr:
+
+```json
+{"ok": true, "data": {}}
+{"ok": false, "error": {"code": "not_found", "message": "...", "retryable": false, "applied": []}}
+```
+
+- **Lists** are always `{"items": [], "next": null, "total": null}`. Pass `next`
+  unchanged as `--cursor` for the following page; `null` means there is none.
+  `total` is `null` when Spotify reports none.
+- **Items** always carry `type`, `uri`, and `name`, plus fields that depend only
+  on the type. An `uri` can be passed to other commands as is.
+- **Changes** echo what they acted on: `uris`, `playlist_uri`, `device_id`.
+- **`retryable`** means repeating the exact same call is safe and may succeed. It
+  is `false` after a timeout of a `non_idempotent` command, or of any change
+  made with `--current`, since the item may have changed in the meantime.
+- **`applied`** lists the changes confirmed before the failure, so a partially
+  completed `queue add` can be continued with the rest.
+- `auth login --json` first writes `{"consent_url": "..."}` to stderr, then waits.
+
+Rate-limited requests are retried after a short wait. An exhausted account quota
+returns immediately.
+
+| Exit code | `code`                                                                                                                                                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1         | `no_active_device`, `device_not_found`, `nothing_playing`, `unsupported_item`, `premium_required`, `restricted`, `forbidden`, `not_found`, `rate_limited`, `quota_exceeded`, `api_error`, `internal` |
+| 2         | `usage`, `confirmation_required`                                                                                                                                                                                                     |
+| 3         | `not_configured`, `not_logged_in`, `login_failed`                                                                                                                                                                                    |
+| 4         | `network`                                                                                                                                                                                                                            |
+
+Without `--json`, output is plain text, errors are `error: <message>`, and
+`--quiet` suppresses confirmations.
+
+## Migrating from 0.x commands
+
+| Before                                         | Now                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------------------- |
+| `play <search text>`                           | `catalog search <query> --type track`, then `player play <uri>`      |
+| `play`, `resume`                               | `player resume`                                                      |
+| `pause`, `next`, `prev`, `seek`, `status`      | `player ...`                                                         |
+| `toggle`                                       | `player status`, then `player pause` or `player resume`              |
+| `volume`, `shuffle`, `repeat` with a value     | `player set --volume`, `--shuffle`, `--repeat`                       |
+| `volume`, `shuffle`, `repeat` without a value  | `player status`                                                      |
+| `volume +5`, `seek +30s`                       | Read `player status`, then set the absolute value                    |
+| `like` / `unlike`                              | `library add` / `library remove`, with `--current` or references     |
+| `queue show`                                   | `queue list`                                                         |
+| `search <type> <query>`                        | `catalog search <query> --type <type>`                               |
+| `info <item>`                                  | `catalog get <ref>`                                                  |
+| `playlist tracks <playlist>`                   | `catalog items <ref>`                                                |
+| `library list tracks`                          | `library list --type track`                                          |
+| `library save tracks <id>`                     | `library add <ref>`                                                  |
+| `playlist create --public`                     | `playlist create --visibility public`                                |
+| `user me`                                      | `auth status`                                                        |
+| `user top-tracks` / `top-artists`              | `user top --type track` / `--type artist`                            |
+| `--offset`                                     | `--cursor` with the `next` value of the previous page                |
+| Device names, `SPOTI_DEVICE`                   | `--device <id>`                                                      |
+| `error.exit_code`, `error.reason`              | The process exit code, `error.code`                                  |
 
 ## Build
 

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -21,6 +20,7 @@ const (
 	maxRetryWait    = 10 * time.Second
 	maxRateRetries  = 2
 	defaultRetryGap = time.Second
+	requestTimeout  = 30 * time.Second
 )
 
 type Client struct {
@@ -36,56 +36,10 @@ func NewClient(app config.App) *Client {
 	if v := os.Getenv("SPOTI_API_BASE_URL"); v != "" {
 		baseURL = v
 	}
-	return &Client{auth: NewAuthenticator(app), http: http.DefaultClient, baseURL: baseURL}
+	// A redirect can turn a mutation into a GET whose success says nothing about the mutation.
+	httpClient := &http.Client{Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Client{auth: NewAuthenticator(app), http: httpClient, baseURL: baseURL}
 }
-
-// APIError is returned for any non-2xx response from the Spotify Web API.
-type APIError struct {
-	StatusCode int
-	Message    string
-	Reason     string
-	RetryAfter time.Duration
-}
-
-func (e *APIError) Error() string {
-	base := fmt.Sprintf("spotify api error (%d): %s", e.StatusCode, e.Message)
-	switch {
-	case e.StatusCode == http.StatusUnauthorized:
-		return base + " (run `spoti auth login`)"
-	case e.IsPremiumRequired():
-		return "Spotify Premium is required for playback control (" + base + ")"
-	case e.IsNoActiveDevice():
-		return "no active Spotify device: open Spotify on a device, or pass --device <name|id> (see `spoti device list`)"
-	case e.StatusCode == http.StatusTooManyRequests && e.RetryAfter > 0:
-		return fmt.Sprintf("%s (rate limited, retry after %s)", base, e.RetryAfter)
-	}
-	return base
-}
-
-func (e *APIError) IsNoActiveDevice() bool {
-	return e.Reason == "NO_ACTIVE_DEVICE" ||
-		(e.StatusCode == http.StatusNotFound && strings.Contains(strings.ToLower(e.Message), "no active device"))
-}
-
-func (e *APIError) IsPremiumRequired() bool {
-	return e.Reason == "PREMIUM_REQUIRED" ||
-		(e.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(e.Message), "premium required"))
-}
-
-func (e *APIError) IsRestrictionViolated() bool {
-	return e.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(e.Message), "restriction")
-}
-
-// AuthError means no usable access token could be obtained.
-type AuthError struct {
-	Err error
-}
-
-func (e *AuthError) Error() string {
-	return fmt.Sprintf("not logged in: run `spoti auth login` (%v)", e.Err)
-}
-
-func (e *AuthError) Unwrap() error { return e.Err }
 
 func (c *Client) request(ctx context.Context, method, path string, query map[string]string, body, out any) error {
 	token, err := c.auth.EnsureToken(ctx)
@@ -106,7 +60,7 @@ func (c *Client) request(ctx context.Context, method, path string, query map[str
 	for attempt := 0; ; attempt++ {
 		respBody, err := c.do(ctx, method, path, query, payload, token)
 		var apiErr *APIError
-		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests && attempt < maxRateRetries && apiErr.RetryAfter <= maxRetryWait {
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests && !apiErr.IsQuotaExceeded() && attempt < maxRateRetries && apiErr.RetryAfter <= maxRetryWait {
 			select {
 			case <-time.After(apiErr.RetryAfter):
 				continue
@@ -120,7 +74,10 @@ func (c *Client) request(ctx context.Context, method, path string, query map[str
 		if out == nil || len(respBody) == 0 {
 			return nil
 		}
-		return json.Unmarshal(respBody, out)
+		if err := json.Unmarshal(respBody, out); err != nil {
+			return &ResponseError{Err: err, Unconfirmed: method != http.MethodGet}
+		}
+		return nil
 	}
 }
 
@@ -148,16 +105,18 @@ func (c *Client) do(ctx context.Context, method, path string, query map[string]s
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, &NetworkError{Err: err, Unconfirmed: method != http.MethodGet}
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, &NetworkError{Err: err, Unconfirmed: method != http.MethodGet}
 	}
-	if resp.StatusCode >= 400 {
-		return nil, parseAPIError(resp, respBody)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		apiErr := parseAPIError(resp, respBody)
+		apiErr.Unconfirmed = method != http.MethodGet && resp.StatusCode >= 500
+		return nil, apiErr
 	}
 	return respBody, nil
 }
@@ -179,7 +138,9 @@ func parseAPIError(resp *http.Response, body []byte) *APIError {
 	}
 	apiErr := &APIError{StatusCode: resp.StatusCode, Message: msg, Reason: parsed.Error.Reason}
 	if resp.StatusCode == http.StatusTooManyRequests {
-		apiErr.RetryAfter = defaultRetryGap
+		if !apiErr.IsQuotaExceeded() {
+			apiErr.RetryAfter = defaultRetryGap
+		}
 		if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs >= 0 {
 			apiErr.RetryAfter = time.Duration(secs) * time.Second
 		}
@@ -191,8 +152,8 @@ func (c *Client) get(ctx context.Context, path string, query map[string]string, 
 	return c.request(ctx, http.MethodGet, path, query, nil, out)
 }
 
-func (c *Client) post(ctx context.Context, path string, query map[string]string, body any) error {
-	return c.request(ctx, http.MethodPost, path, query, body, nil)
+func (c *Client) post(ctx context.Context, path string, query map[string]string, body, out any) error {
+	return c.request(ctx, http.MethodPost, path, query, body, out)
 }
 
 func (c *Client) put(ctx context.Context, path string, query map[string]string, body any) error {

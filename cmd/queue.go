@@ -1,91 +1,60 @@
 package cmd
 
-import (
-	"fmt"
+import "github.com/spf13/cobra"
 
-	"github.com/spf13/cobra"
-)
-
-var queueCmd = groupCommand("queue", "Show and add to the playback queue", "q")
-
-var queueShowCmd = &cobra.Command{
-	Use:     "show",
-	Aliases: []string{"list", "ls"},
-	Short:   "Show the currently playing item and the upcoming queue",
-	Args:    cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, err := limitValue(cmd, 50)
-		if err != nil {
-			return err
-		}
-		client, err := newClient()
-		if err != nil {
-			return err
-		}
-		q, err := client.Queue(cmd.Context())
-		if err != nil {
-			return err
-		}
-		if limit < len(q.Queue) {
-			q.Queue = q.Queue[:limit]
-		}
-		if written, err := writeJSON(cmd, q); written || err != nil {
-			return err
-		}
-		if q.CurrentlyPlaying != nil {
-			printf(cmd, "Now playing: %s  %s\n", trackURI(q.CurrentlyPlaying), describeTrack(q.CurrentlyPlaying))
-		}
-		for i, t := range q.Queue {
-			printf(cmd, "%d. %s  %s\n", i+1, trackURI(&t), describeTrack(&t))
-		}
-		if q.CurrentlyPlaying == nil {
-			reportEmpty(cmd, len(q.Queue))
-		}
-		return nil
-	},
+func newQueueCmd() *cobra.Command {
+	return group("queue", "Read the playback queue and append to it", queueListCmd(), queueAddCmd())
 }
 
-var queueAddCmd = &cobra.Command{
-	Use:   "add <uri...|search text...>",
-	Short: "Add tracks or episodes to the end of the queue",
-	Long: `Add tracks or episodes to the end of the queue.
+func queueListCmd() *cobra.Command {
+	return leaf(effectRead, &cobra.Command{
+		Use:   "list",
+		Short: "List the items that play next",
+		Long: `List the items that play next.
 
-Arguments are track/episode references, or search text whose top track hit
-is queued. Spotify's API cannot remove items from or clear the queue.`,
-	Example: `  spoti queue add spotify:track:4u7EnebtmKWzUH433cf5Qv spotify:track:3n3Ppam7vgaVa1iaRUc9Lp
-  spoti queue add mr brightside`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
+Spotify returns the whole list at once. The current item is in player status.`,
+		Example: "  spoti queue list",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := newClient()
+			if err != nil {
+				return err
+			}
+			queue, err := client.Queue(cmd.Context())
+			if err != nil {
+				return err
+			}
+			return writeItems(cmd, list[item]{Items: collect(queue, fromTrack)})
+		},
+	})
+}
+
+func queueAddCmd() *cobra.Command {
+	cmd := leaf(effectNonIdempotent, &cobra.Command{
+		Use:   "add <ref...>",
+		Short: "Append tracks or episodes to the queue",
+		Long: `Append tracks or episodes to the queue.
+
+Items are queued one by one; if one fails, error.applied lists those already
+queued. Spotify cannot remove items from the queue.`,
+		Example: "  spoti queue add spotify:track:4u7EnebtmKWzUH433cf5Qv",
+		Args:    cobra.MinimumNArgs(1),
+	})
+	device := deviceFlag(cmd)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		refs, err := parseRefs(args, itemKinds...)
+		if err != nil {
+			return err
+		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
 		ctx := cmd.Context()
-		deviceID, err := resolveDevice(ctx, cmd, client)
-		if err != nil {
-			return err
+		if err := client.AddToQueue(ctx, uris(refs), device.id()); err != nil {
+			return withDeviceHint(ctx, client, err)
 		}
-		items, err := resolveItems(ctx, client, args, "track", "track", "episode")
-		if err != nil {
-			return err
-		}
-		uris := make([]string, len(items))
-		for i, item := range items {
-			if err := client.AddToQueue(ctx, item.URI, deviceID); err != nil {
-				return err
-			}
-			uris[i] = item.URI
-		}
-		if len(items) == 1 {
-			return writeResult(cmd, "Queued "+items[0].display()+".", items[0].fields())
-		}
-		return writeResult(cmd, fmt.Sprintf("Queued %d items.", len(items)), map[string]any{"uris": uris})
-	},
-}
-
-func init() {
-	queueShowCmd.Flags().Int("limit", 20, "maximum queued items to show (1-50)")
-	addDeviceFlag(queueAddCmd)
-	queueCmd.AddCommand(queueShowCmd, queueAddCmd)
-	rootCmd.AddCommand(queueCmd)
+		return writeChange(cmd, playResult{uris(refs), device.output()}, "Queued "+plural(len(refs), "item")+".")
+	}
+	return cmd
 }

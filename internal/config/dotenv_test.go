@@ -7,7 +7,7 @@ import (
 
 func TestLoadDotEnv(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, key := range []string{"SPOTI_DEVICE", "SPOTI_CLIENT_ID", "SPOTI_API_BASE_URL"} {
+	for _, key := range []string{"SPOTI_DEVICE", "SPOTI_CLIENT_ID", "SPOTI_CONFIG_DIR", "SPOTI_API_BASE_URL"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatal(err)
@@ -17,8 +17,9 @@ func TestLoadDotEnv(t *testing.T) {
 
 	dotenv := "" +
 		"SPOTI_API_BASE_URL=unexpected\n" +
+		"SPOTI_DEVICE=unexpected\n" +
 		"\n" +
-		"SPOTI_DEVICE=from-dotenv\n" +
+		"SPOTI_CONFIG_DIR=from-dotenv\n" +
 		"SPOTI_CLIENT_ID=\"quoted value\"\n" +
 		"SPOTI_CLIENT_SECRET=from-dotenv\n" +
 		"not a valid line\n"
@@ -26,20 +27,21 @@ func TestLoadDotEnv(t *testing.T) {
 		t.Fatalf("write .env: %v", err)
 	}
 
-	originalEndpoint := os.Getenv("SPOTI_API_BASE_URL")
 	LoadDotEnv()
-	if os.Getenv("SPOTI_API_BASE_URL") != originalEndpoint {
-		t.Fatal("dotenv changed the API endpoint")
-	}
 
-	if got := os.Getenv("SPOTI_DEVICE"); got != "from-dotenv" {
-		t.Errorf("SPOTI_DEVICE = %q, want %q", got, "from-dotenv")
+	for _, key := range []string{"SPOTI_DEVICE", "SPOTI_API_BASE_URL"} {
+		if value, set := os.LookupEnv(key); set {
+			t.Errorf("dotenv set %s = %q", key, value)
+		}
 	}
-	if got := os.Getenv("SPOTI_CLIENT_ID"); got != "quoted value" {
-		t.Errorf("SPOTI_CLIENT_ID = %q, want %q", got, "quoted value")
-	}
-	if got := os.Getenv("SPOTI_CLIENT_SECRET"); got != "from-environment" {
-		t.Errorf("SPOTI_CLIENT_SECRET = %q, want existing environment value to win", got)
+	for key, want := range map[string]string{
+		"SPOTI_CONFIG_DIR":    "from-dotenv",
+		"SPOTI_CLIENT_ID":     "quoted value",
+		"SPOTI_CLIENT_SECRET": "from-environment",
+	} {
+		if got := os.Getenv(key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
 	}
 }
 

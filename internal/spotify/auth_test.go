@@ -131,9 +131,7 @@ func TestLoginFullFlow(t *testing.T) {
 	t.Cleanup(tokenSrv.Close)
 	t.Setenv("SPOTI_TOKEN_URL", tokenSrv.URL)
 
-	orig := openBrowser
-	t.Cleanup(func() { openBrowser = orig })
-	openBrowser = func(consentURL string) error {
+	present := func(consentURL string) {
 		u, err := url.Parse(consentURL)
 		if err != nil {
 			t.Fatalf("parse consent URL: %v", err)
@@ -148,7 +146,6 @@ func TestLoginFullFlow(t *testing.T) {
 			}
 			_ = resp.Body.Close()
 		}()
-		return nil
 	}
 
 	app := config.App{ClientID: "client-id", RedirectURI: "http://" + redirectAddr + "/callback"}
@@ -157,7 +154,7 @@ func TestLoginFullFlow(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	tokens, err := auth.Login(ctx)
+	tokens, err := auth.Login(ctx, present)
 	if err != nil {
 		t.Fatalf("Login() error = %v", err)
 	}
@@ -171,7 +168,7 @@ func TestLoginFailsOnInvalidRedirectURI(t *testing.T) {
 	app := config.App{ClientID: "client-id", RedirectURI: "://not-a-url"}
 	auth := NewAuthenticator(app)
 
-	if _, err := auth.Login(context.Background()); err == nil {
+	if _, err := auth.Login(context.Background(), func(string) {}); err == nil {
 		t.Error("Login() error = nil, want error for invalid redirect URI")
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// LoadDotEnv loads supported CLI settings before commands select their profile.
+// LoadDotEnv loads app credentials and the profile directory before commands select their profile.
 func LoadDotEnv() {
 	f, err := os.Open(".env")
 	if err != nil {
@@ -26,7 +26,7 @@ func LoadDotEnv() {
 		}
 		key = strings.TrimSpace(key)
 		switch key {
-		case "SPOTI_CLIENT_ID", "SPOTI_CLIENT_SECRET", "SPOTI_REDIRECT_URI", "SPOTI_DEVICE", "SPOTI_CONFIG_DIR":
+		case "SPOTI_CLIENT_ID", "SPOTI_CLIENT_SECRET", "SPOTI_REDIRECT_URI", "SPOTI_CONFIG_DIR":
 		default:
 			continue
 		}

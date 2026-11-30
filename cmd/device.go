@@ -1,80 +1,73 @@
 package cmd
 
 import (
+	"fmt"
 	"strings"
 
+	"github.com/mathisarends/spoti/internal/spotify"
 	"github.com/spf13/cobra"
 )
 
-var deviceCmd = groupCommand("device", "List Spotify Connect devices and move playback between them", "devices")
+func newDeviceCmd() *cobra.Command {
+	return group("device", "List Spotify Connect devices and move playback between them", deviceListCmd(), deviceTransferCmd())
+}
 
-var deviceListCmd = &cobra.Command{
-	Use:     "list",
-	Aliases: []string{"ls"},
-	Short:   "List online devices (the active one is marked with *)",
-	Args:    cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		client, err := newClient()
-		if err != nil {
-			return err
-		}
-		devices, err := client.Devices(cmd.Context())
-		if err != nil {
-			return err
-		}
-		if written, err := writeJSON(cmd, devices); written || err != nil {
-			return err
-		}
-		if len(devices) == 0 {
-			printf(cmd, "No devices found. Open Spotify on a phone, computer, or speaker.\n")
-			return nil
-		}
-		for _, d := range devices {
-			marker := " "
-			if d.IsActive {
-				marker = "*"
+func deviceLine(d spotify.Device) string {
+	line := fmt.Sprintf("%s  %s (%s)", d.ID, d.Name, d.Type)
+	if d.VolumePercent != nil {
+		line += fmt.Sprintf(" volume %d%%", *d.VolumePercent)
+	}
+	if d.IsActive {
+		line += " [active]"
+	}
+	return line
+}
+
+func deviceListCmd() *cobra.Command {
+	return leaf(effectRead, &cobra.Command{
+		Use:     "list",
+		Short:   "List online devices",
+		Example: "  spoti device list",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := newClient()
+			if err != nil {
+				return err
 			}
-			printf(cmd, "%s %s  %-10s %s  vol=%d%%\n", marker, d.ID, d.Type, d.Name, d.VolumePercent)
-		}
-		return nil
-	},
+			devices, err := client.Devices(cmd.Context())
+			if err != nil {
+				return err
+			}
+			return writeList(cmd, list[spotify.Device]{Items: devices, Total: ptr(len(devices))}, deviceLine)
+		},
+	})
 }
 
-var deviceTransferCmd = &cobra.Command{
-	Use:     "transfer <name|id...>",
-	Aliases: []string{"set", "switch", "use"},
-	Short:   "Move playback to another device",
-	Long: `Move playback to another device.
+func deviceTransferCmd() *cobra.Command {
+	cmd := leaf(effectIdempotent, &cobra.Command{
+		Use:   "transfer <device-id>",
+		Short: "Move playback to another device",
+		Long: `Move playback to another device.
 
-The device is matched by ID, exact name, or a unique part of its name
-(case-insensitive). Playback starts on the new device unless --no-play is set.`,
-	Example: `  spoti device transfer kitchen
-  spoti device transfer "Living Room TV" --no-play`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
+Playback starts on the new device unless --no-play is set, which keeps it
+playing or paused as it was.`,
+		Example: "  spoti device transfer 0d1841b0976bae2a3a310dd74c0f3df354899bc8 --no-play",
+		Args:    cobra.ExactArgs(1),
+	})
+	noPlay := cmd.Flags().Bool("no-play", false, "move playback without starting it")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		deviceID := args[0]
+		if strings.TrimSpace(deviceID) == "" {
+			return usageErrorf("the device ID must not be empty")
+		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		ctx := cmd.Context()
-		devices, err := client.Devices(ctx)
-		if err != nil {
+		if err := client.TransferPlayback(cmd.Context(), deviceID, !*noPlay); err != nil {
 			return err
 		}
-		device, err := matchDevice(devices, strings.Join(args, " "))
-		if err != nil {
-			return err
-		}
-		noPlay, _ := cmd.Flags().GetBool("no-play")
-		if err := client.TransferPlayback(ctx, device.ID, !noPlay); err != nil {
-			return err
-		}
-		return writeResult(cmd, "Playback transferred to "+device.Name+".", map[string]any{"device": device})
-	},
-}
-
-func init() {
-	deviceTransferCmd.Flags().Bool("no-play", false, "transfer without starting playback")
-	deviceCmd.AddCommand(deviceListCmd, deviceTransferCmd)
-	rootCmd.AddCommand(deviceCmd)
+		return writeChange(cmd, deviceResult{&deviceID}, "Playback moved to "+deviceID+".")
+	}
+	return cmd
 }

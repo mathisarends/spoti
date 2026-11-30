@@ -2,7 +2,7 @@ package spotify
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -10,171 +10,86 @@ import (
 	"testing"
 )
 
-func TestSavedTracksUnwrapsItems(t *testing.T) {
+func manyURIs(n int) []string {
+	uris := make([]string, n)
+	for i := range uris {
+		uris[i] = "spotify:track:" + strconv.Itoa(i)
+	}
+	return uris
+}
+
+func TestSavedItemsOfEveryKind(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/me/tracks" {
-			t.Errorf("path = %q", r.URL.Path)
+		kind := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/me/"), "s")
+		_, _ = w.Write([]byte(`{"items":[{"added_at":"2026","` + kind + `":{"id":"x"}}],"total":7,"next":"more"}`))
+	})
+	for _, kind := range []string{"track", "album", "show", "episode"} {
+		page, err := client.SavedItems(context.Background(), kind, 20, 0)
+		if err != nil || len(page.Items) != 1 || page.Total != 7 || page.Next == nil || page.Items[0].AddedAt != "2026" {
+			t.Fatalf("SavedItems(%s) = %+v, %v", kind, page, err)
 		}
-		writeJSON(t, w, Paging[savedTrackItem]{Total: 7, Items: []savedTrackItem{
-			{Track: Track{ID: "t1"}},
-			{Track: Track{ID: "t2"}},
-		}})
-	})
-
-	page, err := client.SavedTracks(context.Background(), 20, 0)
-	if err != nil {
-		t.Fatalf("SavedTracks() error = %v", err)
-	}
-	if len(page.Items) != 2 || page.Items[0].ID != "t1" || page.Items[1].ID != "t2" || page.Total != 7 {
-		t.Errorf("SavedTracks() = %+v", page)
-	}
-}
-
-func TestSavedAlbumsUnwrapsItems(t *testing.T) {
-	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, Paging[savedAlbumItem]{Items: []savedAlbumItem{{Album: Album{ID: "a1"}}}})
-	})
-
-	page, err := client.SavedAlbums(context.Background(), 20, 0)
-	if err != nil {
-		t.Fatalf("SavedAlbums() error = %v", err)
-	}
-	if len(page.Items) != 1 || page.Items[0].ID != "a1" {
-		t.Errorf("SavedAlbums() = %+v", page)
-	}
-}
-
-func TestSavedShowsAndEpisodes(t *testing.T) {
-	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/me/shows":
-			_, _ = w.Write([]byte(`{"items":[{"show":{"id":"s1"}}]}`))
-		case "/me/episodes":
-			_, _ = w.Write([]byte(`{"items":[{"episode":{"id":"e1"}}]}`))
-		default:
-			t.Errorf("unexpected path %q", r.URL.Path)
+		saved := page.Items[0]
+		found := map[string]bool{"track": saved.Track != nil, "album": saved.Album != nil, "show": saved.Show != nil, "episode": saved.Episode != nil}
+		if !found[kind] {
+			t.Errorf("SavedItems(%s) = %+v", kind, saved)
 		}
-	})
-
-	shows, err := client.SavedShows(context.Background(), 20, 0)
-	if err != nil || len(shows.Items) != 1 || shows.Items[0].ID != "s1" {
-		t.Errorf("SavedShows() = %+v, err = %v", shows, err)
-	}
-
-	episodes, err := client.SavedEpisodes(context.Background(), 20, 0)
-	if err != nil || len(episodes.Items) != 1 || episodes.Items[0].ID != "e1" {
-		t.Errorf("SavedEpisodes() = %+v, err = %v", episodes, err)
 	}
 }
 
-func TestLibraryMutations(t *testing.T) {
-	tests := []struct {
-		name       string
-		wantMethod string
-		wantPath   string
-		wantIDs    string
-		call       func(c *Client) error
-	}{
-		{"SaveTracks", http.MethodPut, "/me/library", "spotify:track:1,spotify:track:2", func(c *Client) error {
-			return c.SaveTracks(context.Background(), []string{"1", "2"})
-		}},
-		{"RemoveTracks", http.MethodDelete, "/me/library", "spotify:track:1,spotify:track:2", func(c *Client) error {
-			return c.RemoveTracks(context.Background(), []string{"1", "2"})
-		}},
-		{"SaveAlbums", http.MethodPut, "/me/library", "spotify:album:3", func(c *Client) error {
-			return c.SaveAlbums(context.Background(), []string{"3"})
-		}},
-		{"RemoveAlbums", http.MethodDelete, "/me/library", "spotify:album:3", func(c *Client) error {
-			return c.RemoveAlbums(context.Background(), []string{"3"})
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var gotMethod, gotPath, gotIDs string
-			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-				gotMethod, gotPath, gotIDs = r.Method, r.URL.Path, r.URL.Query().Get("uris")
-				w.WriteHeader(http.StatusOK)
-			})
-
-			if err := tt.call(client); err != nil {
-				t.Fatalf("%s error = %v", tt.name, err)
+func TestLibraryMutationsBatch(t *testing.T) {
+	for method, apply := range map[string]func(*Client, context.Context, []string) error{
+		http.MethodPut:    (*Client).SaveItems,
+		http.MethodDelete: (*Client).RemoveItems,
+	} {
+		var seen []string
+		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			batch := strings.Split(r.URL.Query().Get("uris"), ",")
+			if r.Method != method || r.URL.Path != "/me/library" || len(batch) > libraryBatchSize {
+				t.Errorf("%s %s with %d URIs", r.Method, r.URL.Path, len(batch))
 			}
-			if gotMethod != tt.wantMethod || gotPath != tt.wantPath || gotIDs != tt.wantIDs {
-				t.Errorf("got %s %s?ids=%s, want %s %s?ids=%s", gotMethod, gotPath, gotIDs, tt.wantMethod, tt.wantPath, tt.wantIDs)
-			}
+			seen = append(seen, batch...)
 		})
+		want := manyURIs(libraryBatchSize + 1)
+		if err := apply(client, context.Background(), want); err != nil || !slices.Equal(seen, want) {
+			t.Errorf("%s: sent %v, err = %v", method, seen, err)
+		}
 	}
 }
 
-func TestCheckSavedTracks(t *testing.T) {
+func TestLibraryMutationReportsConfirmedBatches(t *testing.T) {
+	calls := 0
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("uris"); got != "spotify:track:1,spotify:track:2" {
-			t.Errorf("ids = %q", got)
+		if calls++; calls == 2 {
+			w.WriteHeader(http.StatusInternalServerError)
 		}
-		writeJSON(t, w, []bool{true, false})
 	})
-
-	got, err := client.CheckSavedTracks(context.Background(), []string{"1", "2"})
-	if err != nil {
-		t.Fatalf("CheckSavedTracks() error = %v", err)
+	uris := manyURIs(3 * libraryBatchSize)
+	err := client.SaveItems(context.Background(), uris)
+	var partial *PartialError
+	if !errors.As(err, &partial) || !slices.Equal(partial.Applied, uris[:libraryBatchSize]) || calls != 2 {
+		t.Errorf("err = %v after %d calls", err, calls)
 	}
-	if len(got) != 2 || !got[0] || got[1] {
-		t.Errorf("CheckSavedTracks() = %v", got)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || !apiErr.Unconfirmed {
+		t.Errorf("cause = %+v", apiErr)
 	}
 }
 
-func TestTopTracksAndArtists(t *testing.T) {
+func TestContainsItemsBatches(t *testing.T) {
+	calls := 0
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("time_range"); got != "short_term" {
-			t.Errorf("time_range = %q", got)
-		}
-		switch r.URL.Path {
-		case "/me/top/tracks":
-			writeJSON(t, w, Paging[Track]{Items: []Track{{ID: "t1"}}})
-		case "/me/top/artists":
-			writeJSON(t, w, Paging[Artist]{Items: []Artist{{ID: "a1"}}})
-		default:
-			t.Errorf("unexpected path %q", r.URL.Path)
-		}
+		calls++
+		writeJSON(t, w, make([]bool, len(strings.Split(r.URL.Query().Get("uris"), ","))))
 	})
-
-	tracks, err := client.TopTracks(context.Background(), "short_term", 10, 0)
-	if err != nil || len(tracks.Items) != 1 {
-		t.Errorf("TopTracks() = %+v, err = %v", tracks, err)
-	}
-	artists, err := client.TopArtists(context.Background(), "short_term", 10, 0)
-	if err != nil || len(artists.Items) != 1 {
-		t.Errorf("TopArtists() = %+v, err = %v", artists, err)
+	got, err := client.ContainsItems(context.Background(), manyURIs(libraryBatchSize+1))
+	if err != nil || len(got) != libraryBatchSize+1 || calls != 2 {
+		t.Errorf("ContainsItems() = %d results, %v after %d calls", len(got), err, calls)
 	}
 }
 
 func TestPageQuery(t *testing.T) {
 	got := pageQuery(20, 40)
-	want := map[string]string{"limit": "20", "offset": "40"}
-	gotJSON, _ := json.Marshal(got)
-	wantJSON, _ := json.Marshal(want)
-	if string(gotJSON) != string(wantJSON) {
-		t.Errorf("pageQuery(20, 40) = %v, want %v", got, want)
-	}
-}
-
-func TestLibraryBatchBoundary(t *testing.T) {
-	var seen []string
-	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		uris := strings.Split(r.URL.Query().Get("uris"), ",")
-		if len(uris) > 40 {
-			t.Errorf("oversized request with %d URIs", len(uris))
-		}
-		seen = append(seen, uris...)
-	})
-	var ids, want []string
-	for i := range 41 {
-		id := strconv.Itoa(i)
-		ids = append(ids, id)
-		want = append(want, "spotify:track:"+id)
-	}
-	if err := client.SaveTracks(context.Background(), ids); err != nil || !slices.Equal(seen, want) {
-		t.Fatalf("saved %v, err=%v", seen, err)
+	if len(got) != 2 || got["limit"] != "20" || got["offset"] != "40" {
+		t.Errorf("pageQuery(20, 40) = %v", got)
 	}
 }

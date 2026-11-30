@@ -1,150 +1,144 @@
 package cmd
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"maps"
+	"net"
 	"net/http"
-	"os"
-	"path/filepath"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mathisarends/spoti/internal/config"
-	"github.com/mathisarends/spoti/internal/spotify"
 )
 
-func TestAuthSetup(t *testing.T) {
-	t.Setenv("SPOTI_CONFIG_DIR", t.TempDir())
+type fakeTokenServer struct{ calls int }
 
-	out, err := execute(t, "auth", "setup", "--client-id", "id1", "--client-secret", "secret1", "--redirect-uri", "http://localhost/cb")
+func newFakeSpotifyTokenServer(t *testing.T, answer response) *fakeTokenServer {
+	t.Helper()
+	f := &fakeTokenServer{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.calls++
+		w.WriteHeader(answer.status)
+		_, _ = io.WriteString(w, answer.body)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("SPOTI_TOKEN_URL", srv.URL)
+	return f
+}
+
+// consentSpy plays the browser: once the consent URL shows up on stderr, it
+// follows the redirect back to the callback server.
+type consentSpy struct {
+	bytes.Buffer
+	t       *testing.T
+	respond url.Values
+}
+
+func (s *consentSpy) Write(p []byte) (int, error) {
+	var line struct {
+		ConsentURL string `json:"consent_url"`
+	}
+	if json.Unmarshal(p, &line) == nil && line.ConsentURL != "" {
+		consent, err := url.Parse(line.ConsentURL)
+		if err != nil {
+			s.t.Error(err)
+		}
+		answer := url.Values{"state": {consent.Query().Get("state")}}
+		maps.Copy(answer, s.respond)
+		go func() {
+			resp, err := http.Get(consent.Query().Get("redirect_uri") + "?" + answer.Encode())
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+		}()
+	}
+	return s.Buffer.Write(p)
+}
+
+func login(t *testing.T, respond url.Values) (stdout, stderr string, code int) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("execute() error = %v", err)
+		t.Fatal(err)
 	}
-	if !strings.Contains(out, "http://localhost/cb") {
-		t.Errorf("output = %q", out)
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	t.Setenv("SPOTI_REDIRECT_URI", "http://"+addr+"/callback")
+	orig := openBrowser
+	t.Cleanup(func() { openBrowser = orig })
+	openBrowser = func(string) error { return nil }
+
+	spy := &consentSpy{t: t, respond: respond}
+	var out bytes.Buffer
+	code = run([]string{"auth", "login", "--json"}, &out, spy)
+	return out.String(), spy.String(), code
+}
+
+func TestAuthLoginReturnsTheSession(t *testing.T) {
+	newFakeSpotify(t, contractRoutes())
+	newFakeSpotifyTokenServer(t, response{200, `{"access_token":"new","refresh_token":"r","expires_in":3600,"scope":"x y"}`})
+
+	stdout, stderr, code := login(t, url.Values{"code": {"abc"}})
+	if code != 0 {
+		t.Fatalf("code = %d, stderr = %q", code, stderr)
 	}
+	data := decodeDocument(t, stdout)["data"].(map[string]any)
+	want := map[string]any{"user": map[string]any{"type": "user", "uri": "spotify:user:me", "name": "Me"}, "scopes": []any{"x", "y"}}
+	if !reflect.DeepEqual(data, want) {
+		t.Errorf("data = %v", data)
+	}
+	decodeDocument(t, stderr)
+}
+
+func TestAuthLoginFailures(t *testing.T) {
+	newFakeSpotify(t, nil)
+	_, stderr, code := login(t, url.Values{"error": {"access_denied"}})
+	if code != exitAuth || !strings.Contains(stderr, `"code":"login_failed"`) {
+		t.Errorf("denied: code = %d, stderr = %q", code, stderr)
+	}
+
+	newFakeSpotify(t, nil)
+	t.Setenv("SPOTI_TOKEN_URL", "http://127.0.0.1:1")
+	_, stderr, code = login(t, url.Values{"code": {"abc"}})
+	if code != exitNetwork || !strings.Contains(stderr, `"code":"network"`) {
+		t.Errorf("offline: code = %d, stderr = %q", code, stderr)
+	}
+
+	newFakeSpotify(t, nil)
+	t.Setenv("SPOTI_CLIENT_ID", "")
+	if f, exit := runError(t, "auth", "login"); f.Code != codeNotConfigured || exit != exitAuth {
+		t.Errorf("unconfigured: failure = %+v, exit = %d", f, exit)
+	}
+}
+
+func TestAuthSetupKeepsOmittedValues(t *testing.T) {
+	newFakeSpotify(t, nil)
+	t.Setenv("SPOTI_CLIENT_ID", "")
+	runData(t, "auth", "setup", "--client-id", "id", "--client-secret", "secret")
+	runData(t, "auth", "setup", "--redirect-uri", "http://127.0.0.1:9/cb")
 
 	app, err := config.LoadApp()
-	if err != nil {
-		t.Fatalf("LoadApp() error = %v", err)
-	}
-	if app.ClientID != "id1" || app.ClientSecret != "secret1" || app.RedirectURI != "http://localhost/cb" {
-		t.Errorf("saved app = %+v", app)
+	want := config.App{ClientID: "id", ClientSecret: "secret", RedirectURI: "http://127.0.0.1:9/cb"}
+	if err != nil || app != want {
+		t.Errorf("app = %+v, %v", app, err)
 	}
 }
 
-func TestAuthSetupRequiresClientID(t *testing.T) {
-	t.Setenv("SPOTI_CONFIG_DIR", t.TempDir())
-
-	if _, err := execute(t, "auth", "setup"); err == nil {
-		t.Error("execute() error = nil, want error when --client-id is missing")
+func TestAuthStatusAndLogout(t *testing.T) {
+	newFakeSpotify(t, contractRoutes())
+	if scopes := runData(t, "auth", "status")["scopes"]; !reflect.DeepEqual(scopes, []any{"a", "b"}) {
+		t.Errorf("scopes = %v", scopes)
 	}
-}
-
-func TestAuthStatusNotLoggedIn(t *testing.T) {
-	t.Setenv("SPOTI_CONFIG_DIR", t.TempDir())
-
-	out, stderr, code := runCLI(t, "auth", "status")
-	if code != exitAuth || stderr != "" {
-		t.Errorf("code = %d, stderr = %q, want silent exit %d", code, stderr, exitAuth)
+	data := runData(t, "auth", "logout")
+	if data["user"] != nil || !reflect.DeepEqual(data["scopes"], []any{}) {
+		t.Errorf("logout = %v", data)
 	}
-	if !strings.Contains(out, "Not logged in.") {
-		t.Errorf("output = %q", out)
-	}
-}
-
-func TestAuthStatusLoggedIn(t *testing.T) {
-	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
-		writeJSONFixture(t, w, spotify.User{ID: "me-id", DisplayName: "Me"})
-	})
-	if err := config.SaveTokens(config.Tokens{
-		AccessToken: "test-access-token",
-		ExpiresAt:   time.Now().Add(time.Hour).Unix(),
-		Scope:       "user-read-email",
-	}); err != nil {
-		t.Fatalf("SaveTokens() error = %v", err)
-	}
-	withClient(t, client)
-
-	out, err := execute(t, "auth", "status")
-	if err != nil {
-		t.Fatalf("execute() error = %v", err)
-	}
-	if !strings.Contains(out, "Logged in as Me (me-id)") {
-		t.Errorf("output = %q", out)
-	}
-	if !strings.Contains(out, "Scopes: user-read-email") {
-		t.Errorf("output = %q", out)
-	}
-}
-
-func TestAuthStatusInvalidSession(t *testing.T) {
-	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-	})
-	withClient(t, client)
-
-	out, _, code := runCLI(t, "auth", "status")
-	if code != exitAuth {
-		t.Errorf("code = %d, want %d", code, exitAuth)
-	}
-	if !strings.Contains(out, "cached session is no longer valid") {
-		t.Errorf("output = %q", out)
-	}
-}
-
-func TestAuthLoginRequiresConfiguredApp(t *testing.T) {
-	t.Setenv("SPOTI_CONFIG_DIR", t.TempDir())
-
-	if _, err := execute(t, "auth", "login"); err == nil {
-		t.Error("execute() error = nil, want error when no client ID is configured")
-	}
-}
-
-func TestAuthLogout(t *testing.T) {
-	t.Setenv("SPOTI_CONFIG_DIR", t.TempDir())
-	if err := config.SaveTokens(config.Tokens{AccessToken: "a"}); err != nil {
-		t.Fatalf("SaveTokens() error = %v", err)
-	}
-
-	out, err := execute(t, "auth", "logout")
-	if err != nil {
-		t.Fatalf("execute() error = %v", err)
-	}
-	if !strings.Contains(out, "Logged out.") {
-		t.Errorf("output = %q", out)
-	}
-	if _, err := config.LoadTokens(); err == nil {
-		t.Error("LoadTokens() after logout error = nil, want error")
-	}
-}
-
-func TestAuthStatusServiceUnavailable(t *testing.T) {
-	withClient(t, newFakeClient(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
-	out, stderr, code := runCLI(t, "auth", "status", "--json")
-	if code != exitFailure || out != "" || !strings.Contains(stderr, "503") {
-		t.Fatalf("out=%q stderr=%q exit=%d", out, stderr, code)
-	}
-}
-
-func TestLogoutUsesDotenvProfile(t *testing.T) {
-	t.Chdir(t.TempDir())
-	profile := t.TempDir()
-	t.Setenv("SPOTI_CONFIG_DIR", profile)
-	if err := config.SaveTokens(config.Tokens{AccessToken: "fixture"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(".env", []byte("SPOTI_CONFIG_DIR="+profile), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Unsetenv("SPOTI_CONFIG_DIR"); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, err := execute(t, "auth", "logout"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(profile, "tokens.json")); !os.IsNotExist(err) {
-		t.Fatalf("token after logout: %v", err)
+	if f, _ := runError(t, "auth", "status"); f.Code != codeNotLoggedIn {
+		t.Errorf("failure = %+v", f)
 	}
 }
