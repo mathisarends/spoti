@@ -3,10 +3,11 @@ package spotify
 import "encoding/json"
 
 type Paging[T any] struct {
-	Items  []T `json:"items"`
-	Total  int `json:"total"`
-	Limit  int `json:"limit"`
-	Offset int `json:"offset"`
+	Items  []T     `json:"items"`
+	Total  int     `json:"total"`
+	Limit  int     `json:"limit"`
+	Offset int     `json:"offset"`
+	Next   *string `json:"next"`
 }
 
 type Artist struct {
@@ -24,15 +25,15 @@ type Album struct {
 }
 
 type Track struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	URI        string   `json:"uri"`
-	DurationMs int      `json:"duration_ms"`
-	Popularity int      `json:"popularity"`
-	Explicit   bool     `json:"explicit"`
-	Artists    []Artist `json:"artists"`
-	Album      Album    `json:"album"`
-	Type       string   `json:"type,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	URI         string   `json:"uri"`
+	Type        string   `json:"type,omitempty"`
+	DurationMs  int      `json:"duration_ms"`
+	Explicit    bool     `json:"explicit"`
+	Artists     []Artist `json:"artists,omitempty"`
+	Album       *Album   `json:"album,omitempty"`
+	Description string   `json:"description,omitempty"`
 	// Show is set instead of Artists/Album when the item is a podcast episode.
 	Show *Show `json:"show,omitempty"`
 }
@@ -41,7 +42,6 @@ type Show struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	URI         string `json:"uri"`
-	Publisher   string `json:"publisher"`
 	Description string `json:"description"`
 }
 
@@ -51,6 +51,7 @@ type Episode struct {
 	URI         string `json:"uri"`
 	DurationMs  int    `json:"duration_ms"`
 	Description string `json:"description"`
+	Show        *Show  `json:"show,omitempty"`
 }
 
 type Playlist struct {
@@ -58,43 +59,67 @@ type Playlist struct {
 	Name        string `json:"name"`
 	URI         string `json:"uri"`
 	Description string `json:"description"`
-	Public      bool   `json:"public"`
-	Owner       struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"display_name"`
-	} `json:"owner"`
-	Tracks *PlaylistSummary `json:"tracks,omitempty"`
+	Public      *bool  `json:"public"`
+	Owner       User   `json:"owner"`
+	// Items is nil for playlists whose contents Spotify withholds.
+	Items *PlaylistSummary `json:"items,omitempty"`
 }
 
 type PlaylistSummary struct {
 	Total int `json:"total"`
 }
 
-// Keep the CLI JSON shape stable across the playlist API field rename.
+// UnmarshalJSON also accepts the pre-2026 field name "tracks".
 func (p *Playlist) UnmarshalJSON(data []byte) error {
-	type legacy Playlist
+	type plain Playlist
 	var raw struct {
-		legacy
-		Items *PlaylistSummary `json:"items"`
+		plain
+		Tracks *PlaylistSummary `json:"tracks"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	*p = Playlist(raw.legacy)
-	if raw.Items != nil {
-		p.Tracks = raw.Items
+	*p = Playlist(raw.plain)
+	if p.Items == nil {
+		p.Items = raw.Tracks
 	}
 	return nil
 }
 
-type PlaylistTrackItem struct {
-	Track Track `json:"track"`
+type PlaylistItem struct {
+	AddedAt string `json:"added_at"`
+	Item    *Track `json:"item"`
+}
+
+// UnmarshalJSON also accepts the pre-2026 field name "track".
+func (p *PlaylistItem) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		AddedAt string `json:"added_at"`
+		Item    *Track `json:"item"`
+		Track   *Track `json:"track"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	p.AddedAt, p.Item = raw.AddedAt, raw.Item
+	if p.Item == nil {
+		p.Item = raw.Track
+	}
+	return nil
+}
+
+// SavedItem holds exactly one of its item fields, matching the requested kind.
+type SavedItem struct {
+	AddedAt string   `json:"added_at"`
+	Track   *Track   `json:"track,omitempty"`
+	Album   *Album   `json:"album,omitempty"`
+	Show    *Show    `json:"show,omitempty"`
+	Episode *Episode `json:"episode,omitempty"`
 }
 
 type User struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
-	Email       string `json:"email,omitempty"`
 	URI         string `json:"uri"`
 }
 
@@ -104,7 +129,7 @@ type Device struct {
 	Type          string `json:"type"`
 	IsActive      bool   `json:"is_active"`
 	IsRestricted  bool   `json:"is_restricted"`
-	VolumePercent int    `json:"volume_percent"`
+	VolumePercent *int   `json:"volume_percent"`
 }
 
 type PlaybackState struct {
@@ -116,57 +141,28 @@ type PlaybackState struct {
 	ShuffleState         bool   `json:"shuffle_state"`
 	RepeatState          string `json:"repeat_state"`
 	Context              *struct {
-		Type string `json:"type"`
-		URI  string `json:"uri"`
+		URI string `json:"uri"`
 	} `json:"context"`
 }
 
-type QueueResponse struct {
-	CurrentlyPlaying *Track  `json:"currently_playing"`
-	Queue            []Track `json:"queue"`
-}
-
 type SearchResult struct {
-	Tracks    *Paging[Track]    `json:"tracks,omitempty"`
-	Artists   *Paging[Artist]   `json:"artists,omitempty"`
-	Albums    *Paging[Album]    `json:"albums,omitempty"`
-	Playlists *Paging[Playlist] `json:"playlists,omitempty"`
-	Shows     *Paging[Show]     `json:"shows,omitempty"`
-	Episodes  *Paging[Episode]  `json:"episodes,omitempty"`
-}
-
-func (p *PlaylistTrackItem) UnmarshalJSON(data []byte) error {
-	var raw struct {
-		Item  json.RawMessage `json:"item"`
-		Track json.RawMessage `json:"track"`
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	item := raw.Item
-	if item == nil {
-		item = raw.Track
-	}
-	p.Track = Track{}
-	if item == nil {
-		return nil
-	}
-	return json.Unmarshal(item, &p.Track)
+	Tracks    *Paging[*Track]    `json:"tracks,omitempty"`
+	Artists   *Paging[*Artist]   `json:"artists,omitempty"`
+	Albums    *Paging[*Album]    `json:"albums,omitempty"`
+	Playlists *Paging[*Playlist] `json:"playlists,omitempty"`
+	Shows     *Paging[*Show]     `json:"shows,omitempty"`
+	Episodes  *Paging[*Episode]  `json:"episodes,omitempty"`
 }
 
 type PlayHistoryItem struct {
-	Track    Track           `json:"track"`
-	PlayedAt string          `json:"played_at"`
-	Context  json.RawMessage `json:"context,omitempty"`
+	Track    *Track `json:"track"`
+	PlayedAt string `json:"played_at"`
 }
 
 type PlayHistory struct {
 	Items   []PlayHistoryItem `json:"items"`
-	Limit   int               `json:"limit"`
 	Next    *string           `json:"next"`
 	Cursors *struct {
-		Before string `json:"before,omitempty"`
-		After  string `json:"after,omitempty"`
+		Before string `json:"before"`
 	} `json:"cursors,omitempty"`
-	Total *int `json:"total,omitempty"`
 }

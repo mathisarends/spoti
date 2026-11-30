@@ -67,11 +67,11 @@ func TestClientSendsQueryParams(t *testing.T) {
 		if got := r.URL.Query().Get("offset"); got != "10" {
 			t.Errorf("offset query param = %q, want %q", got, "10")
 		}
-		writeJSON(t, w, Paging[Track]{})
+		writeJSON(t, w, Paging[SavedItem]{})
 	})
 
-	if _, err := client.SavedTracks(context.Background(), 5, 10); err != nil {
-		t.Fatalf("SavedTracks() error = %v", err)
+	if _, err := client.SavedItems(context.Background(), "track", 5, 10); err != nil {
+		t.Fatalf("SavedItems() error = %v", err)
 	}
 }
 

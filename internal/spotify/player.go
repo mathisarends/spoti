@@ -5,19 +5,20 @@ import (
 	"strconv"
 )
 
+// PlaybackState returns nil when Spotify has no active player.
 func (c *Client) PlaybackState(ctx context.Context) (*PlaybackState, error) {
-	var out PlaybackState
+	var out *PlaybackState
 	err := c.get(ctx, "/me/player", map[string]string{"additional_types": "track,episode"}, &out)
-	return &out, err
+	return out, err
 }
 
 type PlayOptions struct {
 	DeviceID   string
 	ContextURI string
 	URIs       []string
-	PositionMs int
 }
 
+// Play resumes playback when neither a context nor URIs are given.
 func (c *Client) Play(ctx context.Context, opts PlayOptions) error {
 	body := map[string]any{}
 	if opts.ContextURI != "" {
@@ -25,9 +26,6 @@ func (c *Client) Play(ctx context.Context, opts PlayOptions) error {
 	}
 	if len(opts.URIs) > 0 {
 		body["uris"] = opts.URIs
-	}
-	if opts.PositionMs > 0 {
-		body["position_ms"] = opts.PositionMs
 	}
 	return c.put(ctx, "/me/player/play", deviceQuery(opts.DeviceID), body)
 }
@@ -37,11 +35,11 @@ func (c *Client) Pause(ctx context.Context, deviceID string) error {
 }
 
 func (c *Client) Next(ctx context.Context, deviceID string) error {
-	return c.post(ctx, "/me/player/next", deviceQuery(deviceID), nil)
+	return c.post(ctx, "/me/player/next", deviceQuery(deviceID), nil, nil)
 }
 
 func (c *Client) Previous(ctx context.Context, deviceID string) error {
-	return c.post(ctx, "/me/player/previous", deviceQuery(deviceID), nil)
+	return c.post(ctx, "/me/player/previous", deviceQuery(deviceID), nil, nil)
 }
 
 func (c *Client) Seek(ctx context.Context, positionMs int, deviceID string) error {
@@ -68,16 +66,20 @@ func (c *Client) SetVolume(ctx context.Context, percent int, deviceID string) er
 	return c.put(ctx, "/me/player/volume", q, nil)
 }
 
-func (c *Client) Queue(ctx context.Context) (*QueueResponse, error) {
-	var out QueueResponse
+func (c *Client) Queue(ctx context.Context) ([]*Track, error) {
+	var out struct {
+		Queue []*Track `json:"queue"`
+	}
 	err := c.get(ctx, "/me/player/queue", nil, &out)
-	return &out, err
+	return out.Queue, err
 }
 
-func (c *Client) AddToQueue(ctx context.Context, uri, deviceID string) error {
-	q := deviceQuery(deviceID)
-	q["uri"] = uri
-	return c.post(ctx, "/me/player/queue", q, nil)
+func (c *Client) AddToQueue(ctx context.Context, uris []string, deviceID string) error {
+	return inBatches(uris, 1, func(_ int, batch []string) error {
+		q := deviceQuery(deviceID)
+		q["uri"] = batch[0]
+		return c.post(ctx, "/me/player/queue", q, nil, nil)
+	})
 }
 
 func (c *Client) Devices(ctx context.Context) ([]Device, error) {
@@ -93,14 +95,6 @@ func (c *Client) TransferPlayback(ctx context.Context, deviceID string, play boo
 		"device_ids": []string{deviceID},
 		"play":       play,
 	})
-}
-
-func (c *Client) RecentlyPlayed(ctx context.Context, limit int) (*PlayHistory, error) {
-	var out PlayHistory
-	err := c.get(ctx, "/me/player/recently-played", map[string]string{
-		"limit": strconv.Itoa(limit),
-	}, &out)
-	return &out, err
 }
 
 func deviceQuery(deviceID string) map[string]string {

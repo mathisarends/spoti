@@ -63,7 +63,8 @@ func (a *Authenticator) EnsureToken(ctx context.Context) (string, error) {
 	return refreshed.AccessToken, nil
 }
 
-func (a *Authenticator) Login(ctx context.Context) (config.Tokens, error) {
+// Login hands the consent URL to present and waits for the browser redirect.
+func (a *Authenticator) Login(ctx context.Context, present func(consentURL string)) (config.Tokens, error) {
 	pair, err := newPKCEPair()
 	if err != nil {
 		return config.Tokens{}, err
@@ -97,9 +98,7 @@ func (a *Authenticator) Login(ctx context.Context) (config.Tokens, error) {
 	}
 	consentURL := authURL() + "?" + q.Encode()
 
-	fmt.Fprintln(os.Stderr, "Open this URL to authorize spoti with Spotify:")
-	fmt.Fprintln(os.Stderr, consentURL)
-	_ = openBrowser(consentURL)
+	present(consentURL)
 
 	select {
 	case code := <-codeCh:
@@ -161,19 +160,19 @@ func (a *Authenticator) requestToken(ctx context.Context, form url.Values) (conf
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return config.Tokens{}, err
+		return config.Tokens{}, &NetworkError{Err: err}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return config.Tokens{}, err
+		return config.Tokens{}, &NetworkError{Err: err}
 	}
 	if resp.StatusCode != http.StatusOK {
 		var failure struct{ Error string }
 		if resp.StatusCode == http.StatusBadRequest && json.Unmarshal(body, &failure) == nil && failure.Error == "invalid_grant" {
 			return config.Tokens{}, ErrInvalidGrant
 		}
-		return config.Tokens{}, fmt.Errorf("token request failed: %s: %s", resp.Status, string(body))
+		return config.Tokens{}, &APIError{StatusCode: resp.StatusCode, Message: "token request failed: " + strings.TrimSpace(string(body))}
 	}
 
 	var raw struct {

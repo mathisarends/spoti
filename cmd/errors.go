@@ -2,11 +2,10 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
+	"net/http"
 
 	"github.com/mathisarends/spoti/internal/config"
 	"github.com/mathisarends/spoti/internal/spotify"
@@ -19,100 +18,156 @@ const (
 	exitNetwork = 4
 )
 
-type usageError struct {
-	msg string
+const (
+	codeUsage                = "usage"
+	codeConfirmationRequired = "confirmation_required"
+	codeNotConfigured        = "not_configured"
+	codeNotLoggedIn          = "not_logged_in"
+	codeLoginFailed          = "login_failed"
+	codeNetwork              = "network"
+	codeRateLimited          = "rate_limited"
+	codeQuotaExceeded        = "quota_exceeded"
+	codePremiumRequired      = "premium_required"
+	codeRestricted           = "restricted"
+	codeForbidden            = "forbidden"
+	codeNotFound             = "not_found"
+	codeNoActiveDevice       = "no_active_device"
+	codeDeviceNotFound       = "device_not_found"
+	codeNothingPlaying       = "nothing_playing"
+	codeUnsupportedItem      = "unsupported_item"
+	codeAPIError             = "api_error"
+	codeInternal             = "internal"
+)
+
+var exitCodes = map[string]int{
+	codeUsage:                exitUsage,
+	codeConfirmationRequired: exitUsage,
+	codeNotConfigured:        exitAuth,
+	codeNotLoggedIn:          exitAuth,
+	codeLoginFailed:          exitAuth,
+	codeNetwork:              exitNetwork,
 }
 
-func (e *usageError) Error() string { return e.msg }
-
-func usageErrorf(format string, args ...any) error {
-	return &usageError{msg: fmt.Sprintf(format, args...)}
-}
-
-// hintError replaces a terse cause with an actionable message while keeping
-// the cause reachable for exit-code and reason classification.
-type hintError struct {
+type codedError struct {
+	code  string
 	msg   string
 	cause error
 }
 
-func (e *hintError) Error() string { return e.msg }
+func (e *codedError) Error() string { return e.msg }
 
-func (e *hintError) Unwrap() error { return e.cause }
+func (e *codedError) Unwrap() error { return e.cause }
 
-// statusError sets the exit code for a command that already reported its
-// outcome itself, so run prints nothing more.
-type statusError struct {
-	code int
-	msg  string
+func failf(code, format string, args ...any) error {
+	return &codedError{code: code, msg: fmt.Sprintf(format, args...)}
 }
 
-func (e *statusError) Error() string { return e.msg }
+func usageErrorf(format string, args ...any) error {
+	return failf(codeUsage, format, args...)
+}
 
-// exitCode follows spogo's contract. Errors raised before the command's own
-// logic ran (unknown commands, bad flags, wrong arg counts) are usage errors.
-func exitCode(err error, commandStarted bool) int {
-	var usage *usageError
-	var netErr net.Error
+type failure struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	// Retryable means repeating the exact same call is safe and may succeed.
+	Retryable bool `json:"retryable"`
+	// Applied lists the changes confirmed before the failure.
+	Applied []string `json:"applied"`
+}
+
+func describeFailure(err error, started bool, effect string) failure {
+	f := failure{Code: errorCode(err, started), Message: err.Error(), Applied: []string{}}
+	var partial *spotify.PartialError
+	if errors.As(err, &partial) {
+		f.Applied = partial.Applied
+	}
+	f.Retryable = isTransient(err, f.Code) &&
+		(effect != effectNonIdempotent || (len(f.Applied) == 0 && !isUnconfirmed(err)))
+	return f
+}
+
+func errorCode(err error, started bool) string {
+	var coded *codedError
+	var apiErr *spotify.APIError
 	var authErr *spotify.AuthError
-	var apiErr *spotify.APIError
-	var status *statusError
+	var netErr *spotify.NetworkError
+	var respErr *spotify.ResponseError
 	switch {
-	case errors.As(err, &status):
-		return status.code
-	case errors.As(err, &usage), !commandStarted:
-		return exitUsage
+	case errors.As(err, &coded):
+		return coded.code
+	case !started:
+		return codeUsage
+	case errors.As(err, &apiErr):
+		return apiErrorCode(apiErr)
+	case errors.As(err, &authErr):
+		return codeNotLoggedIn
+	case errors.Is(err, config.ErrNoClientID):
+		return codeNotConfigured
+	case errors.As(err, &respErr):
+		return codeAPIError
 	case errors.As(err, &netErr), errors.Is(err, context.DeadlineExceeded):
-		return exitNetwork
-	case errors.As(err, &authErr), errors.Is(err, config.ErrNoClientID):
-		return exitAuth
-	case errors.As(err, &apiErr) && apiErr.StatusCode == 401:
-		return exitAuth
+		return codeNetwork
 	}
-	return exitFailure
+	return codeInternal
 }
 
-func errorReason(err error, code int) string {
+func apiErrorCode(err *spotify.APIError) string {
+	switch {
+	case err.IsNoActiveDevice():
+		return codeNoActiveDevice
+	case err.IsDeviceNotFound():
+		return codeDeviceNotFound
+	case err.IsPremiumRequired():
+		return codePremiumRequired
+	case err.IsRestrictionViolated():
+		return codeRestricted
+	case err.IsQuotaExceeded():
+		return codeQuotaExceeded
+	}
+	switch err.StatusCode {
+	case http.StatusUnauthorized:
+		return codeNotLoggedIn
+	case http.StatusForbidden:
+		return codeForbidden
+	case http.StatusNotFound:
+		return codeNotFound
+	case http.StatusTooManyRequests:
+		return codeRateLimited
+	}
+	return codeAPIError
+}
+
+func isTransient(err error, code string) bool {
 	var apiErr *spotify.APIError
-	if errors.As(err, &apiErr) {
-		switch {
-		case apiErr.IsNoActiveDevice():
-			return "no_active_device"
-		case apiErr.IsPremiumRequired():
-			return "premium_required"
-		case apiErr.StatusCode == 404:
-			return "not_found"
-		case apiErr.IsQuotaExceeded():
-			return "quota_exceeded"
-		case apiErr.StatusCode == 429:
-			return "rate_limited"
-		}
-	}
-	return map[int]string{exitUsage: "usage", exitAuth: "auth", exitNetwork: "network"}[code]
+	return code == codeNetwork || code == codeRateLimited ||
+		(errors.As(err, &apiErr) && apiErr.StatusCode >= 500)
 }
 
-func reportError(w io.Writer, err error, code int, asJSON bool, commandPath string) {
-	if asJSON {
-		payload := map[string]any{"message": err.Error(), "exit_code": code}
-		if reason := errorReason(err, code); reason != "" {
-			payload["reason"] = reason
-		}
-		var apiErr *spotify.APIError
-		if errors.As(err, &apiErr) {
-			payload["status"] = apiErr.StatusCode
-		}
-		var queueErr *queueAddError
-		if errors.As(err, &queueErr) {
-			payload["queued_uris"] = queueErr.confirmed
-			payload["failed_uri"] = queueErr.failed
-		}
-		encoder := json.NewEncoder(w)
-		encoder.SetEscapeHTML(false)
-		_ = encoder.Encode(map[string]any{"ok": false, "error": payload})
-		return
+func isUnconfirmed(err error) bool {
+	var apiErr *spotify.APIError
+	var netErr *spotify.NetworkError
+	return (errors.As(err, &apiErr) && apiErr.Unconfirmed) ||
+		(errors.As(err, &netErr) && netErr.Unconfirmed)
+}
+
+func reportError(w io.Writer, f failure, asJSON bool, commandPath string) int {
+	code, ok := exitCodes[f.Code]
+	if !ok {
+		code = exitFailure
 	}
-	_, _ = fmt.Fprintln(w, "error:", err)
-	if code == exitUsage && commandPath != "" {
+	if asJSON {
+		_, _ = fmt.Fprintf(w, "%s\n", mustJSON(struct {
+			OK    bool    `json:"ok"`
+			Error failure `json:"error"`
+		}{false, f}))
+		return code
+	}
+	_, _ = fmt.Fprintln(w, "error:", f.Message)
+	for _, applied := range f.Applied {
+		_, _ = fmt.Fprintln(w, "applied:", applied)
+	}
+	if f.Code == codeUsage {
 		_, _ = fmt.Fprintf(w, "Run '%s --help' for usage.\n", commandPath)
 	}
+	return code
 }

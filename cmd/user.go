@@ -1,153 +1,68 @@
 package cmd
 
-import (
-	"strings"
+import "github.com/spf13/cobra"
 
-	"github.com/spf13/cobra"
-)
+func newUserCmd() *cobra.Command {
+	return group("user", "Show your listening habits", userTopCmd(), userHistoryCmd())
+}
 
-var userCmd = groupCommand("user", "Show your profile, top tracks and artists, and listening history")
-
-var userMeCmd = &cobra.Command{
-	Use:     "me",
-	Aliases: []string{"profile"},
-	Short:   "Show your Spotify profile",
-	Args:    cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
+func userTopCmd() *cobra.Command {
+	cmd := leaf(effectRead, &cobra.Command{
+		Use:     "top --type <type>",
+		Short:   "List your most played tracks or artists",
+		Example: "  spoti user top --type artist --time-range long",
+		Args:    cobra.NoArgs,
+	})
+	kind := requiredEnumFlag(cmd, "type", "kind of item to rank", "track", "artist")
+	timeRange := enumFlag(cmd, "time-range", "medium", "about 4 weeks, 6 months, or 1 year", "short", "medium", "long")
+	limit := limitFlag(cmd, 20, 50)
+	cursor := cursorFlag(cmd)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		me, err := client.Me(cmd.Context())
+		ctx, n, offset := cmd.Context(), *limit.value, cursor.offset()
+		term := timeRange.value + "_term"
+		if kind.value == "artist" {
+			page, err := client.TopArtists(ctx, term, n, offset)
+			if err != nil {
+				return err
+			}
+			return writeItems(cmd, offsetPage(page, n, offset, fromArtist))
+		}
+		page, err := client.TopTracks(ctx, term, n, offset)
 		if err != nil {
 			return err
 		}
-		if written, err := writeJSON(cmd, me); written || err != nil {
-			return err
-		}
-		printf(cmd, "%s (%s)\n", me.DisplayName, outputURI("user", me.ID, me.URI))
-		return nil
-	},
-}
-
-var timeRanges = map[string]string{
-	"short": "short_term", "short_term": "short_term", "4w": "short_term",
-	"medium": "medium_term", "medium_term": "medium_term", "6m": "medium_term",
-	"long": "long_term", "long_term": "long_term", "all": "long_term",
-}
-
-func timeRangeValue(cmd *cobra.Command) (string, error) {
-	value, _ := cmd.Flags().GetString("time-range")
-	if timeRange, ok := timeRanges[strings.ToLower(value)]; ok {
-		return timeRange, nil
+		return writeItems(cmd, offsetPage(page, n, offset, fromTrack))
 	}
-	return "", usageErrorf("invalid time range %q (want short|medium|long)", value)
+	return cmd
 }
 
-var userTopTracksCmd = &cobra.Command{
-	Use:     "top-tracks",
-	Aliases: []string{"tracks"},
-	Short:   "Show your most played tracks",
-	Example: `  spoti user top-tracks --time-range short --limit 10`,
-	Args:    cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, offset, err := pageValues(cmd, 50)
-		if err != nil {
-			return err
-		}
-		timeRange, err := timeRangeValue(cmd)
-		if err != nil {
-			return err
-		}
+func userHistoryCmd() *cobra.Command {
+	cmd := leaf(effectRead, &cobra.Command{
+		Use:     "history",
+		Short:   "List recently played tracks, newest first",
+		Example: "  spoti user history --limit 50",
+		Args:    cobra.NoArgs,
+	})
+	limit := limitFlag(cmd, 20, 50)
+	cursor := cursorFlag(cmd)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		page, err := client.TopTracks(cmd.Context(), timeRange, limit, offset)
+		history, err := client.RecentlyPlayed(cmd.Context(), *limit.value, cursor.raw)
 		if err != nil {
 			return err
 		}
-		if written, err := writeJSON(cmd, page); written || err != nil {
-			return err
+		page := list[item]{Items: collect(history.Items, fromPlay)}
+		if history.Next != nil && history.Cursors != nil && history.Cursors.Before != "" {
+			page.Next = &history.Cursors.Before
 		}
-		for i, t := range page.Items {
-			printf(cmd, "%d. %s  %s\n", offset+i+1, outputURI("track", t.ID, t.URI), describeTrack(&t))
-		}
-		reportEmpty(cmd, len(page.Items))
-		return nil
-	},
-}
-
-var userTopArtistsCmd = &cobra.Command{
-	Use:     "top-artists",
-	Aliases: []string{"artists"},
-	Short:   "Show your most played artists",
-	Example: `  spoti user top-artists --time-range long`,
-	Args:    cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, offset, err := pageValues(cmd, 50)
-		if err != nil {
-			return err
-		}
-		timeRange, err := timeRangeValue(cmd)
-		if err != nil {
-			return err
-		}
-		client, err := newClient()
-		if err != nil {
-			return err
-		}
-		page, err := client.TopArtists(cmd.Context(), timeRange, limit, offset)
-		if err != nil {
-			return err
-		}
-		if written, err := writeJSON(cmd, page); written || err != nil {
-			return err
-		}
-		for i, a := range page.Items {
-			printf(cmd, "%d. %s  %s\n", offset+i+1, outputURI("artist", a.ID, a.URI), a.Name)
-		}
-		reportEmpty(cmd, len(page.Items))
-		return nil
-	},
-}
-
-var userHistoryCmd = &cobra.Command{
-	Use:     "history",
-	Aliases: []string{"recent"},
-	Short:   "Show your recently played tracks, newest first",
-	Args:    cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, err := limitValue(cmd, 50)
-		if err != nil {
-			return err
-		}
-		client, err := newClient()
-		if err != nil {
-			return err
-		}
-		page, err := client.RecentlyPlayed(cmd.Context(), limit)
-		if err != nil {
-			return err
-		}
-		if written, err := writeJSON(cmd, page); written || err != nil {
-			return err
-		}
-		for _, item := range page.Items {
-			printf(cmd, "%s  %s\n", outputURI("track", item.Track.ID, item.Track.URI), describeTrack(&item.Track))
-		}
-		reportEmpty(cmd, len(page.Items))
-		return nil
-	},
-}
-
-func init() {
-	for _, c := range []*cobra.Command{userTopTracksCmd, userTopArtistsCmd} {
-		c.Flags().String("time-range", "medium", "short (~4 weeks), medium (~6 months), or long (~1 year)")
-		addPageFlags(c, 20, 50)
+		return writeItems(cmd, page)
 	}
-	userHistoryCmd.Flags().Int("limit", 20, "maximum results (1-50)")
-
-	userCmd.AddCommand(userMeCmd, userTopTracksCmd, userTopArtistsCmd, userHistoryCmd)
-	rootCmd.AddCommand(userCmd)
+	return cmd
 }

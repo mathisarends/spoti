@@ -3,308 +3,201 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/mathisarends/spoti/internal/spotify"
 	"github.com/spf13/cobra"
 )
 
-var playlistCmd = groupCommand("playlist", "List, create, and edit your playlists", "playlists", "pl")
+const (
+	visibilityPublic  = "public"
+	visibilityPrivate = "private"
+)
 
-const playlistArgHelp = `A playlist is given as a URI, URL, or ID, or by the exact name of one of
-your playlists (case-insensitive; quote names with spaces).`
+func newPlaylistCmd() *cobra.Command {
+	return group("playlist", "Manage playlists and their contents",
+		playlistListCmd(), playlistCreateCmd(), playlistUpdateCmd(), playlistAddCmd(),
+		playlistRemoveCmd(), playlistReplaceCmd(), playlistDeleteCmd())
+}
 
-var playlistListCmd = &cobra.Command{
-	Use:     "list",
-	Aliases: []string{"ls"},
-	Short:   "List your playlists",
-	Args:    cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, offset, err := pageValues(cmd, 50)
-		if err != nil {
-			return err
-		}
+// playlistResult is shared by every command that changes a playlist.
+type playlistResult struct {
+	PlaylistURI string   `json:"playlist_uri"`
+	URIs        []string `json:"uris"`
+}
+
+func playlistListCmd() *cobra.Command {
+	cmd := leaf(effectRead, &cobra.Command{
+		Use:     "list",
+		Short:   "List playlists you own or follow",
+		Long:    "List playlists you own or follow. Use catalog items to list what one contains.",
+		Example: "  spoti playlist list --limit 50",
+		Args:    cobra.NoArgs,
+	})
+	limit := limitFlag(cmd, 20, 50)
+	cursor := cursorFlag(cmd)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		page, err := client.UserPlaylists(cmd.Context(), limit, offset)
+		n, offset := *limit.value, cursor.offset()
+		page, err := client.UserPlaylists(cmd.Context(), n, offset)
 		if err != nil {
 			return err
 		}
-		if written, err := writeJSON(cmd, page); written || err != nil {
-			return err
-		}
-		for _, p := range page.Items {
-			printf(cmd, "%s  %s%s\n", outputURI("playlist", p.ID, p.URI), p.Name, playlistCount(p))
-		}
-		reportEmpty(cmd, len(page.Items))
-		return nil
-	},
-}
-
-func playlistCount(p spotify.Playlist) string {
-	if p.Tracks == nil {
-		return ""
+		return writeItems(cmd, offsetPage(page, n, offset, fromPlaylist))
 	}
-	return fmt.Sprintf(" (%d tracks)", p.Tracks.Total)
+	return cmd
 }
 
-var playlistTracksCmd = &cobra.Command{
-	Use:     "tracks <playlist...>",
-	Aliases: []string{"show", "items"},
-	Short:   "List the tracks in a playlist",
-	Long:    "List the tracks in a playlist.\n\n" + playlistArgHelp,
-	Example: `  spoti playlist tracks "Road Trip"
-  spoti playlist tracks spotify:playlist:37i9dQZF1DXcBWIGoYBM5M --limit 10 --offset 10`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, offset, err := pageValues(cmd, 50)
-		if err != nil {
-			return err
+func playlistCreateCmd() *cobra.Command {
+	cmd := leaf(effectNonIdempotent, &cobra.Command{
+		Use:     "create <name>",
+		Short:   "Create an empty playlist",
+		Example: `  spoti playlist create "Road Trip" --description "Summer" --visibility public`,
+		Args:    cobra.ExactArgs(1),
+	})
+	description := textFlag(cmd, "description", "playlist description")
+	visibility := enumFlag(cmd, "visibility", visibilityPrivate, "who can see the playlist", visibilityPublic, visibilityPrivate)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if strings.TrimSpace(args[0]) == "" {
+			return usageErrorf("the playlist name must not be empty")
 		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		ctx := cmd.Context()
-		playlist, err := resolvePlaylist(ctx, client, strings.Join(args, " "))
+		playlist, err := client.CreatePlaylist(cmd.Context(), args[0], description.String(), visibility.value == visibilityPublic)
 		if err != nil {
 			return err
 		}
-		page, err := client.PlaylistTracks(ctx, playlist.ID, limit, offset)
-		if err != nil {
+		uri := newBase("playlist", playlist.ID, playlist.URI, "").URI
+		return writeChange(cmd, playlistResult{uri, []string{}}, "Created "+uri+".")
+	}
+	return cmd
+}
+
+func playlistUpdateCmd() *cobra.Command {
+	cmd := leaf(effectIdempotent, &cobra.Command{
+		Use:     "update <playlist>",
+		Short:   "Change a playlist's name, description, or visibility",
+		Long:    "Change a playlist's name, description, or visibility.\n\nAt least one of them is required; the others stay unchanged.",
+		Example: `  spoti playlist update spotify:playlist:37i9dQZF1DXcBWIGoYBM5M --name "Road Trip 2"`,
+	})
+	name := textFlag(cmd, "name", "new name")
+	description := textFlag(cmd, "description", "new description")
+	visibility := enumFlag(cmd, "visibility", "", "who can see the playlist", visibilityPublic, visibilityPrivate)
+	cmd.Args = func(cmd *cobra.Command, args []string) error {
+		if err := cobra.ExactArgs(1)(cmd, args); err != nil {
 			return err
 		}
-		if written, err := writeJSON(cmd, page); written || err != nil {
-			return err
+		if name.value == nil && description.value == nil && visibility.value == "" {
+			return usageErrorf("pass at least one of --name, --description, --visibility")
 		}
-		for i, item := range page.Items {
-			if item.Track.ID == "" {
-				continue
-			}
-			printf(cmd, "%d. %s  %s\n", offset+i+1, trackURI(&item.Track), describeTrack(&item.Track))
-		}
-		reportEmpty(cmd, len(page.Items))
 		return nil
-	},
-}
-
-var playlistCreateCmd = &cobra.Command{
-	Use:   "create <name...>",
-	Short: "Create a playlist (private unless --public)",
-	Example: `  spoti playlist create Road Trip
-  spoti playlist create "Focus" --description "Deep work" --public`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		client, err := newClient()
+	}
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		playlist, err := parseRef(args[0], "playlist")
 		if err != nil {
 			return err
-		}
-		ctx := cmd.Context()
-		public, _ := cmd.Flags().GetBool("public")
-		description, _ := cmd.Flags().GetString("description")
-
-		playlist, err := client.CreatePlaylist(ctx, strings.Join(args, " "), description, public)
-		if err != nil {
-			return err
-		}
-		uri := outputURI("playlist", playlist.ID, playlist.URI)
-		return writeResult(cmd, fmt.Sprintf("Created %s (%s).", playlist.Name, uri), map[string]any{"id": playlist.ID, "uri": uri, "name": playlist.Name})
-	},
-}
-
-var playlistAddCmd = &cobra.Command{
-	Use:   "add <playlist> [uri...|search text...]",
-	Short: "Add tracks or episodes to a playlist",
-	Long: `Add tracks or episodes to a playlist.
-
-Without items, the currently playing track or episode is added. Otherwise the
-items are references, or search text whose top track hit is added.
-
-` + playlistArgHelp,
-	Example: `  spoti playlist add "Road Trip"
-  spoti playlist add "Road Trip" mr brightside
-  spoti playlist add spotify:playlist:abc spotify:track:4u7EnebtmKWzUH433cf5Qv --position 0`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		position, _ := cmd.Flags().GetInt("position")
-		if position < -1 {
-			return usageErrorf("--position must be 0 or greater")
 		}
 		client, err := newClient()
 		if err != nil {
 			return err
 		}
-		ctx := cmd.Context()
-		playlist, err := resolvePlaylist(ctx, client, args[0])
-		if err != nil {
+		details := spotify.PlaylistDetails{Name: name.value, Description: description.value}
+		if visibility.value != "" {
+			details.Public = ptr(visibility.value == visibilityPublic)
+		}
+		if err := client.UpdatePlaylist(cmd.Context(), playlist.ID, details); err != nil {
 			return err
 		}
-		items, err := playlistItems(ctx, client, args[1:], true)
-		if err != nil {
-			return err
-		}
-		if err := client.AddPlaylistTracks(ctx, playlist.ID, itemURIs(items), position); err != nil {
-			return err
-		}
-		return writeResult(cmd, "Added "+describeItems(items)+" to "+playlist.display()+".", playlistResultFields(playlist, items))
-	},
+		return writeChange(cmd, playlistResult{playlist.URI(), []string{}}, "Updated "+playlist.URI()+".")
+	}
+	return cmd
 }
 
-var playlistRemoveCmd = &cobra.Command{
-	Use:     "remove <playlist> [uri...]",
-	Aliases: []string{"rm"},
-	Short:   "Remove every occurrence of tracks from a playlist",
-	Long: `Remove every occurrence of tracks or episodes from a playlist.
+func playlistAddCmd() *cobra.Command {
+	cmd := leaf(effectNonIdempotent, &cobra.Command{
+		Use:   "add <playlist> <ref...>|--current",
+		Short: "Add tracks or episodes to a playlist",
+		Long: `Add tracks or episodes to a playlist.
 
-Without items, the currently playing track or episode is removed. Items must be
-references (see ` + "`spoti playlist tracks`" + `); search text is not accepted here.
+Either references or --current is required. Adding an item twice creates a
+duplicate.`,
+		Example: `  spoti playlist add spotify:playlist:37i9dQZF1DXcBWIGoYBM5M spotify:track:4u7EnebtmKWzUH433cf5Qv
+  spoti playlist add spotify:playlist:37i9dQZF1DXcBWIGoYBM5M --current --position 0`,
+		Args: refsOrCurrent(1),
+	})
+	currentFlag(cmd)
+	position := optionalIntFlag(cmd, "position", "zero-based insert position (default: append)", 0, math.MaxInt32)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		client, playlist, items, err := playlistSelection(cmd, args)
+		if err != nil {
+			return err
+		}
+		if err := client.AddPlaylistItems(cmd.Context(), playlist.ID, items, position.value); err != nil {
+			return err
+		}
+		return writeChange(cmd, playlistResult{playlist.URI(), items}, fmt.Sprintf("Added %s to %s.", plural(len(items), "item"), playlist.URI()))
+	}
+	return cmd
+}
 
-` + playlistArgHelp,
-	Example: `  spoti playlist remove "Road Trip"
-  spoti playlist rm "Road Trip" spotify:track:4u7EnebtmKWzUH433cf5Qv`,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		client, err := newClient()
+type playlistRemoveResult struct {
+	playlistResult
+	// Removed counts occurrences, which can differ from the number of URIs.
+	Removed int `json:"removed"`
+}
+
+func playlistRemoveCmd() *cobra.Command {
+	cmd := leaf(effectIdempotent, &cobra.Command{
+		Use:   "remove <playlist> <ref...>|--current",
+		Short: "Remove every occurrence of tracks or episodes from a playlist",
+		Long: `Remove every occurrence of tracks or episodes from a playlist.
+
+Either references or --current is required. Removing an absent item succeeds
+with removed set to 0.`,
+		Example: "  spoti playlist remove spotify:playlist:37i9dQZF1DXcBWIGoYBM5M spotify:track:4u7EnebtmKWzUH433cf5Qv",
+		Args:    refsOrCurrent(1),
+	})
+	currentFlag(cmd)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		client, playlist, items, err := playlistSelection(cmd, args)
 		if err != nil {
 			return err
 		}
 		ctx := cmd.Context()
-		playlist, err := resolvePlaylist(ctx, client, args[0])
-		if err != nil {
-			return err
-		}
-		items, err := playlistItems(ctx, client, args[1:], false)
-		if err != nil {
-			return err
-		}
-		uris := itemURIs(items)
-		removed, err := countPlaylistItems(ctx, client, playlist.ID, uris)
+		removed, err := countPlaylistItems(ctx, client, playlist.ID, items)
 		if err != nil {
 			return err
 		}
 		if removed > 0 {
-			if err := client.RemovePlaylistTracks(ctx, playlist.ID, uris); err != nil {
+			if err := client.RemovePlaylistItems(ctx, playlist.ID, items); err != nil {
 				return err
 			}
 		}
-		fields := playlistResultFields(playlist, items)
-		fields["removed"] = removed
-		if removed == 0 {
-			return writeResult(cmd, describeItems(items)+" not found in "+playlist.display()+"; nothing removed.", fields)
-		}
-		return writeResult(cmd, fmt.Sprintf("Removed %d %s of %s from %s.", removed, pluralize("occurrence", removed), describeItems(items), playlist.display()), fields)
-	},
-}
-
-var playlistReplaceCmd = &cobra.Command{
-	Use:   "replace <playlist> <uri...>",
-	Short: "Replace all items in a playlist",
-	Long:  "Replace all items in a playlist with the given track or episode references.\n\n" + playlistArgHelp,
-	Args:  cobra.MinimumNArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		uris, err := spotifyURIs(args[1:], "track", "track", "episode")
-		if err != nil {
-			return err
-		}
-		client, err := newClient()
-		if err != nil {
-			return err
-		}
-		ctx := cmd.Context()
-		playlist, err := resolvePlaylist(ctx, client, args[0])
-		if err != nil {
-			return err
-		}
-		if err := client.ReplacePlaylistTracks(ctx, playlist.ID, uris); err != nil {
-			return err
-		}
-		return writeResult(cmd, fmt.Sprintf("Replaced the contents of %s with %d %s.", playlist.display(), len(uris), pluralize("item", len(uris))),
-			map[string]any{"playlist": playlist.URI(), "uris": uris})
-	},
-}
-
-var playlistDeleteCmd = &cobra.Command{
-	Use:     "delete <playlist> --yes",
-	Aliases: []string{"unfollow"},
-	Short:   "Delete an owned playlist or unfollow someone else's",
-	Long: `Delete an owned playlist or unfollow someone else's.
-
-Spotify has no hard delete: this unfollows the playlist, which removes it from
-your library. --yes is required.
-
-` + playlistArgHelp,
-	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if yes, _ := cmd.Flags().GetBool("yes"); !yes {
-			return usageErrorf("refusing to delete a playlist without --yes")
-		}
-		client, err := newClient()
-		if err != nil {
-			return err
-		}
-		ctx := cmd.Context()
-		playlist, err := resolvePlaylist(ctx, client, strings.Join(args, " "))
-		if err != nil {
-			return err
-		}
-		if err := client.UnfollowPlaylist(ctx, playlist.ID); err != nil {
-			return err
-		}
-		return writeResult(cmd, "Deleted "+playlist.display()+".", map[string]any{"playlist": playlist.URI()})
-	},
-}
-
-// playlistItems resolves the item arguments of add/remove, defaulting to the
-// currently playing item. Only add accepts search text, because removing a
-// guessed search hit could remove the wrong track.
-func playlistItems(ctx context.Context, client *spotify.Client, args []string, allowSearch bool) ([]resolvedItem, error) {
-	if len(args) == 0 {
-		item, err := currentItem(ctx, client)
-		if err != nil {
-			return nil, err
-		}
-		return []resolvedItem{item}, nil
+		return writeChange(cmd, playlistRemoveResult{playlistResult{playlist.URI(), items}, removed},
+			fmt.Sprintf("Removed %s from %s.", plural(removed, "occurrence"), playlist.URI()))
 	}
-	if !allowSearch && !looksLikeRef(args[0]) {
-		return nil, usageErrorf("%q is not a track reference: pass a URI, URL, or ID (see `spoti playlist tracks`)", args[0])
-	}
-	return resolveItems(ctx, client, args, "track", "track", "episode")
+	return cmd
 }
 
-func itemURIs(items []resolvedItem) []string {
-	uris := make([]string, len(items))
-	for i, item := range items {
-		uris[i] = item.URI
-	}
-	return uris
-}
-
-func describeItems(items []resolvedItem) string {
-	if len(items) == 1 {
-		return items[0].display()
-	}
-	return fmt.Sprintf("%d items", len(items))
-}
-
-func playlistResultFields(playlist playlistRef, items []resolvedItem) map[string]any {
-	return map[string]any{"playlist": playlist.URI(), "uris": itemURIs(items)}
-}
-
-func countPlaylistItems(ctx context.Context, client *spotify.Client, playlistID string, uris []string) (int, error) {
-	wanted := make(map[string]struct{}, len(uris))
-	for _, uri := range uris {
-		wanted[uri] = struct{}{}
+func countPlaylistItems(ctx context.Context, client *spotify.Client, playlistID string, items []string) (int, error) {
+	wanted := make(map[string]bool, len(items))
+	for _, uri := range items {
+		wanted[uri] = true
 	}
 	count := 0
 	for offset := 0; ; {
-		page, err := client.PlaylistTracks(ctx, playlistID, 50, offset)
+		page, err := client.PlaylistItems(ctx, playlistID, 50, offset)
 		if err != nil {
 			return 0, err
 		}
-		for _, item := range page.Items {
-			if _, ok := wanted[trackURI(&item.Track)]; ok {
+		for _, entry := range collect(page.Items, fromPlaylistEntry) {
+			if wanted[entry.base().URI] {
 				count++
 			}
 		}
@@ -315,14 +208,84 @@ func countPlaylistItems(ctx context.Context, client *spotify.Client, playlistID 
 	}
 }
 
-func init() {
-	addPageFlags(playlistListCmd, 20, 50)
-	addPageFlags(playlistTracksCmd, 50, 50)
-	playlistCreateCmd.Flags().Bool("public", false, "make the playlist public")
-	playlistCreateCmd.Flags().String("description", "", "playlist description")
-	playlistAddCmd.Flags().Int("position", -1, "zero-based insert position (default: append)")
-	playlistDeleteCmd.Flags().Bool("yes", false, "confirm deletion")
+func playlistReplaceCmd() *cobra.Command {
+	cmd := leaf(effectIdempotent, &cobra.Command{
+		Use:     "replace <playlist> <ref...> --yes",
+		Short:   "Overwrite a playlist's contents",
+		Long:    "Overwrite a playlist's contents with the given tracks or episodes.\n\nThe previous contents cannot be restored, so --yes is required.",
+		Example: "  spoti playlist replace spotify:playlist:37i9dQZF1DXcBWIGoYBM5M spotify:track:4u7EnebtmKWzUH433cf5Qv --yes",
+		Args:    cobra.MinimumNArgs(2),
+	})
+	yes := yesFlag(cmd)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		playlist, err := parseRef(args[0], "playlist")
+		if err != nil {
+			return err
+		}
+		refs, err := parseRefs(args[1:], itemKinds...)
+		if err != nil {
+			return err
+		}
+		if err := requireYes(*yes, "overwrite "+playlist.URI()); err != nil {
+			return err
+		}
+		client, err := newClient()
+		if err != nil {
+			return err
+		}
+		if err := client.ReplacePlaylistItems(cmd.Context(), playlist.ID, uris(refs)); err != nil {
+			return err
+		}
+		return writeChange(cmd, playlistResult{playlist.URI(), uris(refs)}, fmt.Sprintf("Replaced the contents of %s with %s.", playlist.URI(), plural(len(refs), "item")))
+	}
+	return cmd
+}
 
-	playlistCmd.AddCommand(playlistListCmd, playlistTracksCmd, playlistCreateCmd, playlistAddCmd, playlistRemoveCmd, playlistReplaceCmd, playlistDeleteCmd)
-	rootCmd.AddCommand(playlistCmd)
+func playlistDeleteCmd() *cobra.Command {
+	cmd := leaf(effectIdempotent, &cobra.Command{
+		Use:   "delete <playlist> --yes",
+		Short: "Remove a playlist from your library",
+		Long: `Remove a playlist from your library. --yes is required.
+
+Spotify has no hard delete: this unfollows the playlist, whether you own it or
+not.`,
+		Example: "  spoti playlist delete spotify:playlist:37i9dQZF1DXcBWIGoYBM5M --yes",
+		Args:    cobra.ExactArgs(1),
+	})
+	yes := yesFlag(cmd)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		playlist, err := parseRef(args[0], "playlist")
+		if err != nil {
+			return err
+		}
+		if err := requireYes(*yes, "delete "+playlist.URI()); err != nil {
+			return err
+		}
+		client, err := newClient()
+		if err != nil {
+			return err
+		}
+		if err := client.UnfollowPlaylist(cmd.Context(), playlist.URI()); err != nil {
+			return err
+		}
+		return writeChange(cmd, playlistResult{playlist.URI(), []string{}}, "Deleted "+playlist.URI()+".")
+	}
+	return cmd
+}
+
+func playlistSelection(cmd *cobra.Command, args []string) (*spotify.Client, ref, []string, error) {
+	playlist, err := parseRef(args[0], "playlist")
+	if err != nil {
+		return nil, ref{}, nil, err
+	}
+	refs, err := parseRefs(args[1:], itemKinds...)
+	if err != nil {
+		return nil, ref{}, nil, err
+	}
+	client, err := newClient()
+	if err != nil {
+		return nil, ref{}, nil, err
+	}
+	items, err := selectItems(cmd.Context(), cmd, client, refs, itemKinds...)
+	return client, playlist, items, err
 }

@@ -1,10 +1,8 @@
 package cmd
 
 import (
-	"errors"
+	"io"
 	"os"
-	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -16,64 +14,38 @@ import (
 // version is set at build time via -ldflags "-X ...cmd.version=...".
 var version = "dev"
 
-// commandStarted flips once cobra has parsed flags and validated args, so
-// any earlier error is classified as a usage error.
-var commandStarted bool
+const effectAnnotation = "spoti_effect"
 
-var rootCmd = &cobra.Command{
-	Use:   "spoti",
-	Short: "A Spotify CLI backed by the official Web API",
-	Long: `A Spotify CLI backed by the official Web API.
-
-Items can be given as a Spotify URI, an open.spotify.com URL, a bare ID, or —
-for play, queue add, like, and playlist add — plain search text.
-Devices (--device) and playlists can be referenced by name.`,
-	Example: `  spoti play bohemian rhapsody
-  spoti play daft punk --type artist --shuffle
-  spoti volume +10
-  spoti seek 1:30
-  spoti like
-  spoti playlist add "Road Trip" mr brightside
-  spoti device transfer kitchen
-  spoti status --json`,
-	Version:       version,
-	SilenceUsage:  true,
-	SilenceErrors: true,
-	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		config.LoadDotEnv()
-		commandStarted = true
-		return nil
-	},
-}
+// Effects tell callers whether repeating a command is safe.
+const (
+	effectRead          = "read"
+	effectIdempotent    = "idempotent"
+	effectNonIdempotent = "non_idempotent"
+)
 
 func Execute() {
-	if code := run(os.Args[1:]); code != 0 {
+	if code := run(os.Args[1:], os.Stdout, os.Stderr); code != 0 {
 		os.Exit(code)
 	}
 }
 
-func run(args []string) int {
-	commandStarted = false
-	rootCmd.SetArgs(protectNegativeValues(args))
-	cmd, err := rootCmd.ExecuteC()
+func run(args []string, stdout, stderr io.Writer) int {
+	started := false
+	root := newRootCmd(&started)
+	root.SetArgs(args)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+
+	cmd, err := root.ExecuteC()
 	if err == nil {
 		return 0
 	}
-	code := exitCode(err, commandStarted)
-	var status *statusError
-	if errors.As(err, &status) {
-		return code
-	}
-	asJSON, _ := rootCmd.PersistentFlags().GetBool("json")
-	if cmd == rootCmd && !commandStarted {
-		asJSON = jsonFlagBeforeDispatch(args)
-	}
-	reportError(rootCmd.ErrOrStderr(), err, code, asJSON, cmd.CommandPath())
-	return code
+	asJSON := jsonEnabled(cmd) || (!started && jsonRequested(args))
+	return reportError(stderr, describeFailure(err, started, effectOf(cmd)), asJSON, cmd.CommandPath())
 }
 
-// Unknown top-level commands fail before Cobra parses persistent flags.
-func jsonFlagBeforeDispatch(args []string) bool {
+// jsonRequested finds --json when parsing stopped at an earlier bad flag.
+func jsonRequested(args []string) bool {
 	enabled := false
 	for _, arg := range args {
 		if arg == "--" {
@@ -81,9 +53,7 @@ func jsonFlagBeforeDispatch(args []string) bool {
 		}
 		if arg == "--json" {
 			enabled = true
-			continue
-		}
-		if raw, ok := strings.CutPrefix(arg, "--json="); ok {
+		} else if raw, ok := strings.CutPrefix(arg, "--json="); ok {
 			if value, err := strconv.ParseBool(raw); err == nil {
 				enabled = value
 			}
@@ -92,53 +62,94 @@ func jsonFlagBeforeDispatch(args []string) bool {
 	return enabled
 }
 
-var (
-	negativeValuePattern  = regexp.MustCompile(`^-[0-9]`)
-	negativeValueCommands = map[string]bool{"volume": true, "vol": true, "seek": true}
-)
+// newRootCmd sets started once flags and arguments are valid, so any earlier
+// error is known to be a usage error.
+func newRootCmd(started *bool) *cobra.Command {
+	root := group("spoti", "A Spotify CLI with a small, uniform command set",
+		newPlayerCmd(), newQueueCmd(), newCatalogCmd(), newLibraryCmd(),
+		newPlaylistCmd(), newDeviceCmd(), newUserCmd(), newAuthCmd())
+	root.Long = `A Spotify CLI with a small, uniform command set.
 
-// protectNegativeValues moves relative values like `volume -10` or
-// `seek -15s` behind "--", since pflag would otherwise parse them as
-// shorthand flags.
-func protectNegativeValues(args []string) []string {
-	commandIndex := slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })
-	if commandIndex < 0 || !negativeValueCommands[args[commandIndex]] || slices.Contains(args, "--") {
-		return args
-	}
-	var rest, values []string
-	for i, a := range args {
-		if i > commandIndex && negativeValuePattern.MatchString(a) {
-			values = append(values, a)
-		} else {
-			rest = append(rest, a)
+Items are always Spotify URIs or open.spotify.com URLs; only catalog search
+takes free text. Devices are always IDs from device list. Nothing is guessed.
+
+Every command accepts --json. For the complete command contract, run
+spoti --help --json.`
+	root.Example = `  spoti catalog search "bohemian rhapsody" --type track
+  spoti player play spotify:track:4u7EnebtmKWzUH433cf5Qv
+  spoti player set --volume 40 --shuffle on
+  spoti library add --current
+  spoti player status --json`
+	root.Version = version
+	root.SilenceUsage = true
+	root.SilenceErrors = true
+	root.CompletionOptions.HiddenDefaultCmd = true
+	root.SetHelpCommand(&cobra.Command{Use: "no-help", Hidden: true, Args: cobra.ArbitraryArgs, RunE: func(*cobra.Command, []string) error {
+		return usageErrorf("use --help on a command instead")
+	}})
+	root.PersistentFlags().Bool("json", false, "write one JSON document (errors go to stderr as JSON too)")
+	root.PersistentFlags().Bool("quiet", false, "suppress confirmations of state-changing commands in text mode")
+	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := cmd.ValidateRequiredFlags(); err != nil {
+			return err
 		}
+		*started = true
+		config.LoadDotEnv()
+		return nil
 	}
-	if len(values) == 0 {
-		return args
-	}
-	return append(append(rest, "--"), values...)
+
+	textHelp := root.HelpFunc()
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		if jsonEnabled(cmd) {
+			_ = writeEnvelope(cmd, describeCommand(cmd))
+			return
+		}
+		textHelp(cmd, args)
+	})
+	cobra.AddTemplateFunc("spotiVersion", func(cmd *cobra.Command) string {
+		if jsonEnabled(cmd) {
+			return string(mustJSON(envelope{OK: true, Data: map[string]string{"version": cmd.Version}}))
+		}
+		return "spoti version " + cmd.Version
+	})
+	root.SetVersionTemplate("{{spotiVersion .}}\n")
+	return root
 }
 
-// groupCommand builds a parent command that rejects unknown subcommands with
-// a usage error instead of silently printing help with exit status 0.
-func groupCommand(use, short string, aliases ...string) *cobra.Command {
-	return &cobra.Command{
-		Use:                        use,
-		Short:                      short,
-		Aliases:                    aliases,
-		Args:                       cobra.ArbitraryArgs,
-		SuggestionsMinimumDistance: 2,
+// group builds a parent command that rejects missing and unknown subcommands
+// with a usage error instead of printing help with exit status 0.
+func group(name, short string, subcommands ...*cobra.Command) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   name,
+		Short: short,
+		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			names := make([]string, len(subcommands))
+			for i, sub := range subcommands {
+				names[i] = sub.Name()
+			}
+			want := strings.Join(names, "|")
 			if len(args) == 0 {
-				return cmd.Help()
+				return usageErrorf("missing command for %q (want %s)", cmd.CommandPath(), want)
 			}
-			hint := ""
-			if suggestions := cmd.SuggestionsFor(args[0]); len(suggestions) > 0 {
-				hint = "; did you mean " + strings.Join(suggestions, ", ") + "?"
-			}
-			return usageErrorf("unknown command %q for %q%s", args[0], cmd.CommandPath(), hint)
+			return usageErrorf("unknown command %q for %q (want %s)", args[0], cmd.CommandPath(), want)
 		},
 	}
+	cmd.AddCommand(subcommands...)
+	return cmd
+}
+
+func leaf(effect string, cmd *cobra.Command) *cobra.Command {
+	cmd.Annotations = map[string]string{effectAnnotation: effect}
+	return cmd
+}
+
+func effectOf(cmd *cobra.Command) string {
+	effect := cmd.Annotations[effectAnnotation]
+	if effect != effectRead && useCurrent(cmd) {
+		return effectNonIdempotent
+	}
+	return effect
 }
 
 // newClient is a var so tests can substitute a client pointed at a fake server.

@@ -5,21 +5,25 @@ import (
 	"net/http"
 )
 
-func (c *Client) UserPlaylists(ctx context.Context, limit, offset int) (*Paging[Playlist], error) {
-	var out Paging[Playlist]
+const playlistBatchSize = 100
+
+func (c *Client) UserPlaylists(ctx context.Context, limit, offset int) (*Paging[*Playlist], error) {
+	var out Paging[*Playlist]
 	err := c.get(ctx, "/me/playlists", pageQuery(limit, offset), &out)
 	return &out, err
 }
 
-func (c *Client) PlaylistTracks(ctx context.Context, playlistID string, limit, offset int) (*Paging[PlaylistTrackItem], error) {
-	var out Paging[PlaylistTrackItem]
-	err := c.get(ctx, "/playlists/"+playlistID+"/items", pageQuery(limit, offset), &out)
+func (c *Client) PlaylistItems(ctx context.Context, playlistID string, limit, offset int) (*Paging[PlaylistItem], error) {
+	var out Paging[PlaylistItem]
+	q := pageQuery(limit, offset)
+	q["additional_types"] = "track,episode"
+	err := c.get(ctx, "/playlists/"+playlistID+"/items", q, &out)
 	return &out, err
 }
 
 func (c *Client) CreatePlaylist(ctx context.Context, name, description string, public bool) (*Playlist, error) {
 	var out Playlist
-	err := c.request(ctx, http.MethodPost, "/me/playlists", nil, map[string]any{
+	err := c.post(ctx, "/me/playlists", nil, map[string]any{
 		"name":        name,
 		"description": description,
 		"public":      public,
@@ -27,42 +31,48 @@ func (c *Client) CreatePlaylist(ctx context.Context, name, description string, p
 	return &out, err
 }
 
-func (c *Client) UpdatePlaylistDetails(ctx context.Context, playlistID, name, description string, public bool) error {
-	return c.put(ctx, "/playlists/"+playlistID, nil, map[string]any{
-		"name":        name,
-		"description": description,
-		"public":      public,
+// PlaylistDetails leaves fields that are nil unchanged.
+type PlaylistDetails struct {
+	Name        *string `json:"name,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Public      *bool   `json:"public,omitempty"`
+}
+
+func (c *Client) UpdatePlaylist(ctx context.Context, playlistID string, details PlaylistDetails) error {
+	return c.put(ctx, "/playlists/"+playlistID, nil, details)
+}
+
+// AddPlaylistItems appends when position is nil.
+func (c *Client) AddPlaylistItems(ctx context.Context, playlistID string, uris []string, position *int) error {
+	return inBatches(uris, playlistBatchSize, func(offset int, batch []string) error {
+		body := map[string]any{"uris": batch}
+		if position != nil {
+			body["position"] = *position + offset
+		}
+		return c.post(ctx, "/playlists/"+playlistID+"/items", nil, body, nil)
 	})
 }
 
-func (c *Client) AddPlaylistTracks(ctx context.Context, playlistID string, uris []string, position int) error {
-	body := map[string]any{"uris": uris}
-	if position >= 0 {
-		body["position"] = position
-	}
-	return c.post(ctx, "/playlists/"+playlistID+"/items", nil, body)
-}
-
-func (c *Client) ReplacePlaylistTracks(ctx context.Context, playlistID string, uris []string) error {
-	return c.put(ctx, "/playlists/"+playlistID+"/items", nil, map[string]any{"uris": uris})
-}
-
-func (c *Client) RemovePlaylistTracks(ctx context.Context, playlistID string, uris []string) error {
-	tracks := make([]map[string]string, len(uris))
-	for i, uri := range uris {
-		tracks[i] = map[string]string{"uri": uri}
-	}
-	return c.delete(ctx, "/playlists/"+playlistID+"/items", nil, map[string]any{"items": tracks})
-}
-
-func (c *Client) UnfollowPlaylist(ctx context.Context, playlistID string) error {
-	return c.delete(ctx, "/me/library", libraryQuery("playlist", []string{playlistID}), nil)
-}
-
-func (c *Client) ReorderPlaylistTracks(ctx context.Context, playlistID string, rangeStart, insertBefore, rangeLength int) error {
-	return c.put(ctx, "/playlists/"+playlistID+"/items", nil, map[string]any{
-		"range_start":   rangeStart,
-		"insert_before": insertBefore,
-		"range_length":  rangeLength,
+func (c *Client) ReplacePlaylistItems(ctx context.Context, playlistID string, uris []string) error {
+	return inBatches(uris, playlistBatchSize, func(offset int, batch []string) error {
+		method := http.MethodPost
+		if offset == 0 {
+			method = http.MethodPut
+		}
+		return c.request(ctx, method, "/playlists/"+playlistID+"/items", nil, map[string]any{"uris": batch}, nil)
 	})
+}
+
+func (c *Client) RemovePlaylistItems(ctx context.Context, playlistID string, uris []string) error {
+	return inBatches(uris, playlistBatchSize, func(_ int, batch []string) error {
+		items := make([]map[string]string, len(batch))
+		for i, uri := range batch {
+			items[i] = map[string]string{"uri": uri}
+		}
+		return c.delete(ctx, "/playlists/"+playlistID+"/items", nil, map[string]any{"items": items})
+	})
+}
+
+func (c *Client) UnfollowPlaylist(ctx context.Context, playlistURI string) error {
+	return c.RemoveItems(ctx, []string{playlistURI})
 }

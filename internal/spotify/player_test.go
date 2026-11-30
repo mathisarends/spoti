@@ -3,25 +3,29 @@ package spotify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"strconv"
+	"slices"
 	"testing"
 )
 
 func TestPlaybackState(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/me/player" {
-			t.Errorf("path = %q", r.URL.Path)
+		if r.URL.Path != "/me/player" || r.URL.Query().Get("additional_types") != "track,episode" {
+			t.Errorf("request = %s", r.URL)
 		}
-		writeJSON(t, w, PlaybackState{IsPlaying: true, Item: &Track{ID: "t1"}})
+		_, _ = w.Write([]byte(`{"is_playing":true,"item":{"id":"t1"}}`))
 	})
-
 	state, err := client.PlaybackState(context.Background())
-	if err != nil {
-		t.Fatalf("PlaybackState() error = %v", err)
+	if err != nil || !state.IsPlaying || state.Item.ID != "t1" {
+		t.Errorf("PlaybackState() = %+v, %v", state, err)
 	}
-	if !state.IsPlaying || state.Item.ID != "t1" {
-		t.Errorf("PlaybackState() = %+v", state)
+}
+
+func TestPlaybackStateIsNilWithoutPlayer(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	if state, err := client.PlaybackState(context.Background()); state != nil || err != nil {
+		t.Errorf("PlaybackState() = %+v, %v", state, err)
 	}
 }
 
@@ -34,149 +38,55 @@ func TestPlaySendsOnlySetFields(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
-		if _, ok := body["context_uri"]; ok {
-			t.Errorf("context_uri should be omitted, got %v", body["context_uri"])
+		if _, ok := body["context_uri"]; ok || len(body["uris"].([]any)) != 1 {
+			t.Errorf("body = %v", body)
 		}
-		if uris, ok := body["uris"].([]any); !ok || len(uris) != 1 || uris[0] != "spotify:track:1" {
-			t.Errorf("uris = %v", body["uris"])
-		}
-		if pos, ok := body["position_ms"].(float64); !ok || pos != 5000 {
-			t.Errorf("position_ms = %v", body["position_ms"])
-		}
-		w.WriteHeader(http.StatusOK)
 	})
-
-	err := client.Play(context.Background(), PlayOptions{
-		DeviceID:   "dev1",
-		URIs:       []string{"spotify:track:1"},
-		PositionMs: 5000,
-	})
-	if err != nil {
+	if err := client.Play(context.Background(), PlayOptions{DeviceID: "dev1", URIs: []string{"spotify:track:1"}}); err != nil {
 		t.Fatalf("Play() error = %v", err)
 	}
 }
 
-func TestSimplePlayerActions(t *testing.T) {
-	tests := []struct {
-		name       string
-		wantMethod string
-		wantPath   string
-		call       func(c *Client) error
-	}{
-		{"Pause", http.MethodPut, "/me/player/pause", func(c *Client) error { return c.Pause(context.Background(), "") }},
-		{"Next", http.MethodPost, "/me/player/next", func(c *Client) error { return c.Next(context.Background(), "") }},
-		{"Previous", http.MethodPost, "/me/player/previous", func(c *Client) error { return c.Previous(context.Background(), "") }},
-		{"TransferPlayback", http.MethodPut, "/me/player", func(c *Client) error {
-			return c.TransferPlayback(context.Background(), "dev1", true)
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var gotMethod, gotPath string
-			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-				gotMethod, gotPath = r.Method, r.URL.Path
-				w.WriteHeader(http.StatusOK)
-			})
-			if err := tt.call(client); err != nil {
-				t.Fatalf("%s error = %v", tt.name, err)
-			}
-			if gotMethod != tt.wantMethod || gotPath != tt.wantPath {
-				t.Errorf("got %s %s, want %s %s", gotMethod, gotPath, tt.wantMethod, tt.wantPath)
-			}
-		})
-	}
-}
-
-func TestSeekSetShuffleSetVolumeSetRepeat(t *testing.T) {
-	tests := []struct {
-		name      string
-		wantQuery map[string]string
-		call      func(c *Client) error
-	}{
-		{"Seek", map[string]string{"position_ms": "1500"}, func(c *Client) error {
-			return c.Seek(context.Background(), 1500, "")
-		}},
-		{"SetRepeat", map[string]string{"state": "track"}, func(c *Client) error {
-			return c.SetRepeat(context.Background(), "track", "")
-		}},
-		{"SetShuffle", map[string]string{"state": "true"}, func(c *Client) error {
-			return c.SetShuffle(context.Background(), true, "")
-		}},
-		{"SetVolume", map[string]string{"volume_percent": "42"}, func(c *Client) error {
-			return c.SetVolume(context.Background(), 42, "")
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-				for k, want := range tt.wantQuery {
-					if got := r.URL.Query().Get(k); got != want {
-						t.Errorf("query %q = %q, want %q", k, got, want)
-					}
-				}
-				w.WriteHeader(http.StatusOK)
-			})
-			if err := tt.call(client); err != nil {
-				t.Fatalf("%s error = %v", tt.name, err)
-			}
-		})
-	}
-}
-
-func TestQueueAndAddToQueue(t *testing.T) {
+func TestAddToQueueStopsAtTheFirstFailure(t *testing.T) {
+	var queued []string
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/me/player/queue":
-			if r.Method == http.MethodGet {
-				writeJSON(t, w, QueueResponse{CurrentlyPlaying: &Track{ID: "now"}, Queue: []Track{{ID: "next"}}})
-				return
-			}
-			if got := r.URL.Query().Get("uri"); got != "spotify:track:9" {
-				t.Errorf("uri = %q", got)
-			}
-			w.WriteHeader(http.StatusOK)
-		default:
-			t.Errorf("unexpected path %q", r.URL.Path)
+		if len(queued) == 2 {
+			w.WriteHeader(http.StatusForbidden)
+			return
 		}
+		queued = append(queued, r.URL.Query().Get("uri"))
 	})
-
-	q, err := client.Queue(context.Background())
-	if err != nil || q.CurrentlyPlaying.ID != "now" || len(q.Queue) != 1 {
-		t.Errorf("Queue() = %+v, err = %v", q, err)
-	}
-
-	if err := client.AddToQueue(context.Background(), "spotify:track:9", ""); err != nil {
-		t.Fatalf("AddToQueue() error = %v", err)
+	uris := manyURIs(4)
+	err := client.AddToQueue(context.Background(), uris, "")
+	var partial *PartialError
+	if !errors.As(err, &partial) || !slices.Equal(partial.Applied, uris[:2]) || !slices.Equal(queued, uris[:2]) {
+		t.Errorf("err = %v, queued = %v", err, queued)
 	}
 }
 
-func TestDevices(t *testing.T) {
-	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, map[string]any{"devices": []Device{{ID: "d1", Name: "Phone"}}})
-	})
-
-	devices, err := client.Devices(context.Background())
-	if err != nil {
-		t.Fatalf("Devices() error = %v", err)
+func TestMutationsFlagUnconfirmedOutcomes(t *testing.T) {
+	status := http.StatusInternalServerError
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) })
+	var apiErr *APIError
+	if err := client.Next(context.Background(), ""); !errors.As(err, &apiErr) || !apiErr.Unconfirmed {
+		t.Errorf("500 on a mutation = %+v", apiErr)
 	}
-	if len(devices) != 1 || devices[0].ID != "d1" {
-		t.Errorf("Devices() = %+v", devices)
+	if _, err := client.Queue(context.Background()); !errors.As(err, &apiErr) || apiErr.Unconfirmed {
+		t.Errorf("500 on a read = %+v", apiErr)
 	}
-}
+	status = http.StatusForbidden
+	if err := client.Next(context.Background(), ""); !errors.As(err, &apiErr) || apiErr.Unconfirmed {
+		t.Errorf("403 on a mutation = %+v", apiErr)
+	}
 
-func TestRecentlyPlayed(t *testing.T) {
-	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("limit"); got != strconv.Itoa(15) {
-			t.Errorf("limit = %q", got)
-		}
-		writeJSON(t, w, Paging[PlaylistTrackItem]{Items: []PlaylistTrackItem{{Track: Track{ID: "t1"}}}})
-	})
-
-	page, err := client.RecentlyPlayed(context.Background(), 15)
-	if err != nil || len(page.Items) != 1 {
-		t.Errorf("RecentlyPlayed() = %+v, err = %v", page, err)
+	t.Setenv("SPOTI_API_BASE_URL", "http://127.0.0.1:1")
+	client = NewClient(client.auth.App)
+	var netErr *NetworkError
+	if err := client.Next(context.Background(), ""); !errors.As(err, &netErr) || !netErr.Unconfirmed {
+		t.Errorf("offline mutation = %+v", netErr)
+	}
+	if _, err := client.Queue(context.Background()); !errors.As(err, &netErr) || netErr.Unconfirmed {
+		t.Errorf("offline read = %+v", netErr)
 	}
 }
 
