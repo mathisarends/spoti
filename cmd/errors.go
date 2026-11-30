@@ -82,6 +82,8 @@ func errorReason(err error, code int) string {
 			return "premium_required"
 		case apiErr.StatusCode == 404:
 			return "not_found"
+		case apiErr.IsQuotaExceeded():
+			return "quota_exceeded"
 		case apiErr.StatusCode == 429:
 			return "rate_limited"
 		}
@@ -98,6 +100,11 @@ func reportError(w io.Writer, err error, code int, asJSON bool, commandPath stri
 		var apiErr *spotify.APIError
 		if errors.As(err, &apiErr) {
 			payload["status"] = apiErr.StatusCode
+		}
+		var queueErr *queueAddError
+		if errors.As(err, &queueErr) {
+			payload["queued_uris"] = queueErr.confirmed
+			payload["failed_uri"] = queueErr.failed
 		}
 		encoder := json.NewEncoder(w)
 		encoder.SetEscapeHTML(false)

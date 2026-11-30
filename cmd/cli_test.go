@@ -269,3 +269,57 @@ func TestSeekPositions(t *testing.T) {
 		})
 	}
 }
+
+func TestUndispatchedCommandJSON(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		json bool
+	}{
+		{[]string{"typo", "--json"}, true}, {[]string{"--json", "typo"}, true},
+		{[]string{"--json", "typo", "--json=false"}, false}, {[]string{"typo", "--", "--json"}, false},
+	} {
+		_, stderr, code := runCLI(t, tc.args...)
+		if code != exitUsage || json.Valid([]byte(stderr)) != tc.json {
+			t.Errorf("%v: exit %d %q", tc.args, code, stderr)
+		}
+	}
+}
+
+func TestQuotaExceededAndUnsuccessfulRedirect(t *testing.T) {
+	for _, tc := range []struct {
+		status   int
+		fragment string
+	}{{429, "quota_exceeded"}, {302, `"status":302`}} {
+		calls := 0
+		withClient(t, newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if tc.status == 302 {
+				w.Header().Set("Location", "/other")
+			}
+			w.WriteHeader(tc.status)
+			if tc.status == 429 {
+				_, _ = w.Write([]byte(`{"error":{"reason":"QUOTA_EXCEEDED","message":"Too many requests"}}`))
+			}
+		}))
+		out, stderr, code := runCLI(t, "next", "--json")
+		if calls != 1 || code != exitFailure || out != "" || !strings.Contains(stderr, tc.fragment) {
+			t.Errorf("status=%d calls=%d code=%d stdout=%s stderr=%s", tc.status, calls, code, out, stderr)
+		}
+	}
+}
+
+func TestQueueReportsConfirmedPrefix(t *testing.T) {
+	calls := 0
+	withClient(t, newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 2 {
+			w.WriteHeader(403)
+			return
+		}
+		w.WriteHeader(204)
+	}))
+	_, stderr, code := runCLI(t, "queue", "add", "spotify:track:a", "spotify:track:b", "spotify:track:c", "--json")
+	if code != exitFailure || calls != 2 || !strings.Contains(stderr, `"queued_uris":["spotify:track:a"]`) || !strings.Contains(stderr, `"failed_uri":"spotify:track:b"`) || !strings.Contains(stderr, `"status":403`) {
+		t.Fatalf("calls=%d code=%d error=%s", calls, code, stderr)
+	}
+}

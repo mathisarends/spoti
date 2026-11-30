@@ -137,10 +137,12 @@ items from the queue or clear it.
 - Errors go to stderr as `error: <message>`, with a hint on how to fix it.
   With `--json` they are `{"ok": false, "error": {"message", "exit_code", "reason", "status"}}`,
   where `reason` is `no_active_device`, `premium_required`, `not_found`,
-  `rate_limited`, `usage`, `auth`, or `network` when one applies.
+  `rate_limited`, `quota_exceeded`, `usage`, `auth`, or `network` when one applies.
+- When `queue add` stops partway through a list, its JSON error includes
+  `queued_uris` (confirmed additions) and `failed_uri` (the first unconfirmed item).
 - `-q/--quiet` suppresses confirmation messages.
 - Empty results print `No results.` to stderr with exit status 0.
-- Rate-limited requests (HTTP 429) are retried automatically after a short wait.
+- Rate-limited requests (HTTP 429) are retried automatically after a short wait. An exhausted account quota returns immediately.
 
 | Exit code | Meaning                                                         |
 | --------- | --------------------------------------------------------------- |
