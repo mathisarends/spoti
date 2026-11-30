@@ -51,7 +51,7 @@ var userTopTracksCmd = &cobra.Command{
 	Example: `  spoti user top-tracks --time-range short --limit 10`,
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, offset, err := pageValues(cmd)
+		limit, offset, err := pageValues(cmd, 50)
 		if err != nil {
 			return err
 		}
@@ -85,7 +85,7 @@ var userTopArtistsCmd = &cobra.Command{
 	Example: `  spoti user top-artists --time-range long`,
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, offset, err := pageValues(cmd)
+		limit, offset, err := pageValues(cmd, 50)
 		if err != nil {
 			return err
 		}
@@ -118,7 +118,7 @@ var userHistoryCmd = &cobra.Command{
 	Short:   "Show your recently played tracks, newest first",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, err := limitValue(cmd)
+		limit, err := limitValue(cmd, 50)
 		if err != nil {
 			return err
 		}
@@ -144,7 +144,7 @@ var userHistoryCmd = &cobra.Command{
 func init() {
 	for _, c := range []*cobra.Command{userTopTracksCmd, userTopArtistsCmd} {
 		c.Flags().String("time-range", "medium", "short (~4 weeks), medium (~6 months), or long (~1 year)")
-		addPageFlags(c, 20)
+		addPageFlags(c, 20, 50)
 	}
 	userHistoryCmd.Flags().Int("limit", 20, "maximum results (1-50)")
 

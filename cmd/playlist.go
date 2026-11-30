@@ -20,7 +20,7 @@ var playlistListCmd = &cobra.Command{
 	Short:   "List your playlists",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, offset, err := pageValues(cmd)
+		limit, offset, err := pageValues(cmd, 50)
 		if err != nil {
 			return err
 		}
@@ -36,11 +36,18 @@ var playlistListCmd = &cobra.Command{
 			return err
 		}
 		for _, p := range page.Items {
-			printf(cmd, "%s  %s (%d tracks)\n", outputURI("playlist", p.ID, p.URI), p.Name, p.Tracks.Total)
+			printf(cmd, "%s  %s%s\n", outputURI("playlist", p.ID, p.URI), p.Name, playlistCount(p))
 		}
 		reportEmpty(cmd, len(page.Items))
 		return nil
 	},
+}
+
+func playlistCount(p spotify.Playlist) string {
+	if p.Tracks == nil {
+		return ""
+	}
+	return fmt.Sprintf(" (%d tracks)", p.Tracks.Total)
 }
 
 var playlistTracksCmd = &cobra.Command{
@@ -52,7 +59,7 @@ var playlistTracksCmd = &cobra.Command{
   spoti playlist tracks spotify:playlist:37i9dQZF1DXcBWIGoYBM5M --limit 10 --offset 10`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		limit, offset, err := pageValues(cmd)
+		limit, offset, err := pageValues(cmd, 50)
 		if err != nil {
 			return err
 		}
@@ -95,14 +102,10 @@ var playlistCreateCmd = &cobra.Command{
 			return err
 		}
 		ctx := cmd.Context()
-		me, err := client.Me(ctx)
-		if err != nil {
-			return err
-		}
 		public, _ := cmd.Flags().GetBool("public")
 		description, _ := cmd.Flags().GetString("description")
 
-		playlist, err := client.CreatePlaylist(ctx, me.ID, strings.Join(args, " "), description, public)
+		playlist, err := client.CreatePlaylist(ctx, strings.Join(args, " "), description, public)
 		if err != nil {
 			return err
 		}
@@ -313,8 +316,8 @@ func countPlaylistItems(ctx context.Context, client *spotify.Client, playlistID 
 }
 
 func init() {
-	addPageFlags(playlistListCmd, 20)
-	addPageFlags(playlistTracksCmd, 50)
+	addPageFlags(playlistListCmd, 20, 50)
+	addPageFlags(playlistTracksCmd, 50, 50)
 	playlistCreateCmd.Flags().Bool("public", false, "make the playlist public")
 	playlistCreateCmd.Flags().String("description", "", "playlist description")
 	playlistAddCmd.Flags().Int("position", -1, "zero-based insert position (default: append)")

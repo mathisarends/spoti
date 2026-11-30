@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -45,9 +48,9 @@ func TestSavedShowsAndEpisodes(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/me/shows":
-			writeJSON(t, w, Paging[Show]{Items: []Show{{ID: "s1"}}})
+			_, _ = w.Write([]byte(`{"items":[{"show":{"id":"s1"}}]}`))
 		case "/me/episodes":
-			writeJSON(t, w, Paging[Episode]{Items: []Episode{{ID: "e1"}}})
+			_, _ = w.Write([]byte(`{"items":[{"episode":{"id":"e1"}}]}`))
 		default:
 			t.Errorf("unexpected path %q", r.URL.Path)
 		}
@@ -72,16 +75,16 @@ func TestLibraryMutations(t *testing.T) {
 		wantIDs    string
 		call       func(c *Client) error
 	}{
-		{"SaveTracks", http.MethodPut, "/me/tracks", "1,2", func(c *Client) error {
+		{"SaveTracks", http.MethodPut, "/me/library", "spotify:track:1,spotify:track:2", func(c *Client) error {
 			return c.SaveTracks(context.Background(), []string{"1", "2"})
 		}},
-		{"RemoveTracks", http.MethodDelete, "/me/tracks", "1,2", func(c *Client) error {
+		{"RemoveTracks", http.MethodDelete, "/me/library", "spotify:track:1,spotify:track:2", func(c *Client) error {
 			return c.RemoveTracks(context.Background(), []string{"1", "2"})
 		}},
-		{"SaveAlbums", http.MethodPut, "/me/albums", "3", func(c *Client) error {
+		{"SaveAlbums", http.MethodPut, "/me/library", "spotify:album:3", func(c *Client) error {
 			return c.SaveAlbums(context.Background(), []string{"3"})
 		}},
-		{"RemoveAlbums", http.MethodDelete, "/me/albums", "3", func(c *Client) error {
+		{"RemoveAlbums", http.MethodDelete, "/me/library", "spotify:album:3", func(c *Client) error {
 			return c.RemoveAlbums(context.Background(), []string{"3"})
 		}},
 	}
@@ -90,7 +93,7 @@ func TestLibraryMutations(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var gotMethod, gotPath, gotIDs string
 			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-				gotMethod, gotPath, gotIDs = r.Method, r.URL.Path, r.URL.Query().Get("ids")
+				gotMethod, gotPath, gotIDs = r.Method, r.URL.Path, r.URL.Query().Get("uris")
 				w.WriteHeader(http.StatusOK)
 			})
 
@@ -106,7 +109,7 @@ func TestLibraryMutations(t *testing.T) {
 
 func TestCheckSavedTracks(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("ids"); got != "1,2" {
+		if got := r.URL.Query().Get("uris"); got != "spotify:track:1,spotify:track:2" {
 			t.Errorf("ids = %q", got)
 		}
 		writeJSON(t, w, []bool{true, false})
@@ -153,5 +156,25 @@ func TestPageQuery(t *testing.T) {
 	wantJSON, _ := json.Marshal(want)
 	if string(gotJSON) != string(wantJSON) {
 		t.Errorf("pageQuery(20, 40) = %v, want %v", got, want)
+	}
+}
+
+func TestLibraryBatchBoundary(t *testing.T) {
+	var seen []string
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		uris := strings.Split(r.URL.Query().Get("uris"), ",")
+		if len(uris) > 40 {
+			t.Errorf("oversized request with %d URIs", len(uris))
+		}
+		seen = append(seen, uris...)
+	})
+	var ids, want []string
+	for i := range 41 {
+		id := strconv.Itoa(i)
+		ids = append(ids, id)
+		want = append(want, "spotify:track:"+id)
+	}
+	if err := client.SaveTracks(context.Background(), ids); err != nil || !slices.Equal(seen, want) {
+		t.Fatalf("saved %v, err=%v", seen, err)
 	}
 }

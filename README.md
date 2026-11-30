@@ -129,8 +129,9 @@ items from the queue or clear it.
 ## Scripting and agents
 
 - `--json` on any command prints JSON on stdout. Read commands return Spotify
-  objects (list commands return paging objects with `items`, `total`, `limit`,
-  `offset`). State-changing commands return `{"ok": true, "message": "...", ...}`
+  objects (search supports up to 10 results per page; history uses timestamps and cursors).
+  Offset-based lists include `items`, `total`, `limit`,
+  and `offset`. State-changing commands return `{"ok": true, "message": "...", ...}`
   with the URIs involved.
 - Errors go to stderr as `error: <message>`, with a hint on how to fix it.
   With `--json` they are `{"ok": false, "error": {"message", "exit_code", "reason", "status"}}`,

@@ -2,6 +2,9 @@ package spotify
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -39,37 +42,77 @@ func unwrapPage[W, T any](page Paging[W], unwrap func(W) T) *Paging[T] {
 }
 
 func (c *Client) SavedShows(ctx context.Context, limit, offset int) (*Paging[Show], error) {
-	var out Paging[Show]
-	err := c.get(ctx, "/me/shows", pageQuery(limit, offset), &out)
-	return &out, err
+	type saved struct {
+		Value Show `json:"show"`
+	}
+	var out Paging[saved]
+	if err := c.get(ctx, "/me/shows", pageQuery(limit, offset), &out); err != nil {
+		return nil, err
+	}
+	return unwrapPage(out, func(v saved) Show { return v.Value }), nil
 }
 
 func (c *Client) SavedEpisodes(ctx context.Context, limit, offset int) (*Paging[Episode], error) {
-	var out Paging[Episode]
-	err := c.get(ctx, "/me/episodes", pageQuery(limit, offset), &out)
-	return &out, err
+	type saved struct {
+		Value Episode `json:"episode"`
+	}
+	var out Paging[saved]
+	if err := c.get(ctx, "/me/episodes", pageQuery(limit, offset), &out); err != nil {
+		return nil, err
+	}
+	return unwrapPage(out, func(v saved) Episode { return v.Value }), nil
+}
+
+func libraryQuery(kind string, ids []string) map[string]string {
+	uris := make([]string, len(ids))
+	for i, id := range ids {
+		uris[i] = "spotify:" + kind + ":" + id
+	}
+	return map[string]string{"uris": strings.Join(uris, ",")}
+}
+
+const libraryBatchSize = 40
+
+func (c *Client) mutateLibrary(ctx context.Context, method, kind string, ids []string) error {
+	completed := 0
+	for batch := range slices.Chunk(ids, libraryBatchSize) {
+		if err := c.request(ctx, method, "/me/library", libraryQuery(kind, batch), nil, nil); err != nil {
+			if completed > 0 {
+				return fmt.Errorf("updated %d of %d library items: %w", completed, len(ids), err)
+			}
+			return err
+		}
+		completed += len(batch)
+	}
+	return nil
 }
 
 func (c *Client) SaveTracks(ctx context.Context, ids []string) error {
-	return c.put(ctx, "/me/tracks", map[string]string{"ids": strings.Join(ids, ",")}, nil)
+	return c.mutateLibrary(ctx, http.MethodPut, "track", ids)
 }
 
 func (c *Client) RemoveTracks(ctx context.Context, ids []string) error {
-	return c.delete(ctx, "/me/tracks", map[string]string{"ids": strings.Join(ids, ",")}, nil)
+	return c.mutateLibrary(ctx, http.MethodDelete, "track", ids)
 }
 
 func (c *Client) SaveAlbums(ctx context.Context, ids []string) error {
-	return c.put(ctx, "/me/albums", map[string]string{"ids": strings.Join(ids, ",")}, nil)
+	return c.mutateLibrary(ctx, http.MethodPut, "album", ids)
 }
 
 func (c *Client) RemoveAlbums(ctx context.Context, ids []string) error {
-	return c.delete(ctx, "/me/albums", map[string]string{"ids": strings.Join(ids, ",")}, nil)
+	return c.mutateLibrary(ctx, http.MethodDelete, "album", ids)
 }
 
 func (c *Client) CheckSavedTracks(ctx context.Context, ids []string) ([]bool, error) {
-	var out []bool
-	err := c.get(ctx, "/me/tracks/contains", map[string]string{"ids": strings.Join(ids, ",")}, &out)
-	return out, err
+	out := make([]bool, 0, len(ids))
+	for batch := range slices.Chunk(ids, libraryBatchSize) {
+		var saved []bool
+		if err := c.get(ctx, "/me/library/contains", libraryQuery("track", batch), &saved); err != nil {
+			return nil, err
+		}
+		out = append(out, saved...)
+	}
+	return out, nil
 }
 
 func (c *Client) TopTracks(ctx context.Context, timeRange string, limit, offset int) (*Paging[Track], error) {

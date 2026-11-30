@@ -20,7 +20,7 @@ var libraryListCmd = &cobra.Command{
 		if !ok {
 			return usageErrorf("unsupported library item type %q (want tracks|albums|shows|episodes)", args[0])
 		}
-		limit, offset, err := pageValues(cmd)
+		limit, offset, err := pageValues(cmd, 50)
 		if err != nil {
 			return err
 		}
@@ -200,7 +200,7 @@ var unlikeTrackCmd = likeCmd("unlike [track...|search text...]", "Remove tracks 
   spoti unlike spotify:track:4u7EnebtmKWzUH433cf5Qv`)
 
 func init() {
-	addPageFlags(libraryListCmd, 20)
+	addPageFlags(libraryListCmd, 20, 50)
 	libraryCmd.AddCommand(libraryListCmd, librarySaveCmd, libraryRemoveCmd)
 	rootCmd.AddCommand(libraryCmd, likeTrackCmd, unlikeTrackCmd)
 }

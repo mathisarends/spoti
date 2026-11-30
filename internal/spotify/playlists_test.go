@@ -11,28 +11,28 @@ func TestUserPlaylistsAndPlaylistTracks(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/me/playlists":
-			writeJSON(t, w, Paging[Playlist]{Items: []Playlist{{ID: "p1"}}})
-		case "/playlists/p1/tracks":
-			writeJSON(t, w, Paging[PlaylistTrackItem]{Items: []PlaylistTrackItem{{Track: Track{ID: "t1"}}}})
+			_, _ = w.Write([]byte(`{"items":[{"id":"p1","items":{"total":3}}]}`))
+		case "/playlists/p1/items":
+			_, _ = w.Write([]byte(`{"items":[{"item":{"id":"t1"}},{"track":{"id":"old"}}]}`))
 		default:
 			t.Errorf("unexpected path %q", r.URL.Path)
 		}
 	})
 
 	playlists, err := client.UserPlaylists(context.Background(), 20, 0)
-	if err != nil || len(playlists.Items) != 1 {
+	if err != nil || len(playlists.Items) != 1 || playlists.Items[0].Tracks == nil || playlists.Items[0].Tracks.Total != 3 {
 		t.Errorf("UserPlaylists() = %+v, err = %v", playlists, err)
 	}
 
 	tracks, err := client.PlaylistTracks(context.Background(), "p1", 20, 0)
-	if err != nil || len(tracks.Items) != 1 {
+	if err != nil || len(tracks.Items) != 2 || tracks.Items[0].Track.ID != "t1" || tracks.Items[1].Track.ID != "old" {
 		t.Errorf("PlaylistTracks() = %+v, err = %v", tracks, err)
 	}
 }
 
 func TestCreatePlaylist(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/users/user1/playlists" {
+		if r.Method != http.MethodPost || r.URL.Path != "/me/playlists" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		var body map[string]any
@@ -45,7 +45,7 @@ func TestCreatePlaylist(t *testing.T) {
 		writeJSON(t, w, Playlist{ID: "new-id", Name: "My Mix"})
 	})
 
-	pl, err := client.CreatePlaylist(context.Background(), "user1", "My Mix", "desc", true)
+	pl, err := client.CreatePlaylist(context.Background(), "My Mix", "desc", true)
 	if err != nil {
 		t.Fatalf("CreatePlaylist() error = %v", err)
 	}
@@ -103,7 +103,7 @@ func TestAddPlaylistTracksIncludesPosition(t *testing.T) {
 
 func TestReplacePlaylistTracks(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPut || r.URL.Path != "/playlists/p1/tracks" {
+		if r.Method != http.MethodPut || r.URL.Path != "/playlists/p1/items" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		w.WriteHeader(http.StatusOK)
@@ -116,16 +116,16 @@ func TestReplacePlaylistTracks(t *testing.T) {
 
 func TestRemovePlaylistTracks(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete || r.URL.Path != "/playlists/p1/tracks" {
+		if r.Method != http.MethodDelete || r.URL.Path != "/playlists/p1/items" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
-		tracks, ok := body["tracks"].([]any)
+		tracks, ok := body["items"].([]any)
 		if !ok || len(tracks) != 2 {
-			t.Fatalf("tracks = %v", body["tracks"])
+			t.Fatalf("tracks = %v", body["items"])
 		}
 		first := tracks[0].(map[string]any)
 		if first["uri"] != "spotify:track:1" {
@@ -159,7 +159,7 @@ func TestReorderPlaylistTracks(t *testing.T) {
 
 func TestUnfollowPlaylist(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete || r.URL.Path != "/playlists/p1/followers" {
+		if r.Method != http.MethodDelete || r.URL.Path != "/me/library" || r.URL.Query().Get("uris") != "spotify:playlist:p1" {
 			t.Errorf("got %s %s", r.Method, r.URL.Path)
 		}
 		w.WriteHeader(http.StatusNoContent)

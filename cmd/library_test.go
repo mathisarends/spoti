@@ -25,8 +25,8 @@ func TestLibraryList(t *testing.T) {
 		}]{Items: []struct {
 			Album spotify.Album `json:"album"`
 		}{{Album: spotify.Album{URI: "spotify:album:1", Name: "Rec", Artists: []spotify.Artist{{Name: "A"}}}}}}, "spotify:album:1  Rec — A"},
-		{"shows", "/me/shows", spotify.Paging[spotify.Show]{Items: []spotify.Show{{URI: "spotify:show:1", Name: "Show"}}}, "spotify:show:1  Show"},
-		{"episodes", "/me/episodes", spotify.Paging[spotify.Episode]{Items: []spotify.Episode{{URI: "spotify:episode:1", Name: "Ep"}}}, "spotify:episode:1  Ep"},
+		{"shows", "/me/shows", map[string]any{"items": []any{map[string]any{"show": spotify.Show{URI: "spotify:show:1", Name: "Show"}}}}, "spotify:show:1  Show"},
+		{"episodes", "/me/episodes", map[string]any{"items": []any{map[string]any{"episode": spotify.Episode{URI: "spotify:episode:1", Name: "Ep"}}}}, "spotify:episode:1  Ep"},
 	}
 
 	for _, tt := range tests {
@@ -60,10 +60,10 @@ func TestLibrarySaveAndRemove(t *testing.T) {
 		wantPath   string
 		wantOut    string
 	}{
-		{"save tracks", []string{"library", "save", "tracks", "1", "2"}, http.MethodPut, "/me/tracks", "Saved 2 tracks."},
-		{"save albums", []string{"library", "save", "albums", "1"}, http.MethodPut, "/me/albums", "Saved 1 album."},
-		{"remove tracks", []string{"library", "remove", "tracks", "1"}, http.MethodDelete, "/me/tracks", "Removed 1 track."},
-		{"remove albums", []string{"library", "remove", "albums", "1"}, http.MethodDelete, "/me/albums", "Removed 1 album."},
+		{"save tracks", []string{"library", "save", "tracks", "1", "2"}, http.MethodPut, "/me/library", "Saved 2 tracks."},
+		{"save albums", []string{"library", "save", "albums", "1"}, http.MethodPut, "/me/library", "Saved 1 album."},
+		{"remove tracks", []string{"library", "remove", "tracks", "1"}, http.MethodDelete, "/me/library", "Removed 1 track."},
+		{"remove albums", []string{"library", "remove", "albums", "1"}, http.MethodDelete, "/me/library", "Removed 1 album."},
 	}
 
 	for _, tt := range tests {
@@ -92,7 +92,7 @@ func TestLibrarySaveAndRemove(t *testing.T) {
 func TestLibrarySaveNormalizesSpotifyURI(t *testing.T) {
 	var gotIDs string
 	client := newFakeClient(t, func(w http.ResponseWriter, r *http.Request) {
-		gotIDs = r.URL.Query().Get("ids")
+		gotIDs = r.URL.Query().Get("uris")
 		w.WriteHeader(http.StatusOK)
 	})
 	withClient(t, client)
@@ -100,7 +100,7 @@ func TestLibrarySaveNormalizesSpotifyURI(t *testing.T) {
 	if _, err := execute(t, "library", "save", "tracks", "spotify:track:t1", "https://open.spotify.com/track/t2"); err != nil {
 		t.Fatalf("execute() error = %v", err)
 	}
-	if gotIDs != "t1,t2" {
+	if gotIDs != "spotify:track:t1,spotify:track:t2" {
 		t.Errorf("ids = %q, want t1,t2", gotIDs)
 	}
 }

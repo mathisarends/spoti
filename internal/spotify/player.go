@@ -95,8 +95,8 @@ func (c *Client) TransferPlayback(ctx context.Context, deviceID string, play boo
 	})
 }
 
-func (c *Client) RecentlyPlayed(ctx context.Context, limit int) (*Paging[PlaylistTrackItem], error) {
-	var out Paging[PlaylistTrackItem]
+func (c *Client) RecentlyPlayed(ctx context.Context, limit int) (*PlayHistory, error) {
+	var out PlayHistory
 	err := c.get(ctx, "/me/player/recently-played", map[string]string{
 		"limit": strconv.Itoa(limit),
 	}, &out)
