@@ -150,7 +150,11 @@ func runError(t *testing.T, args ...string) (failure, int) {
 	}
 	doc := decodeDocument(t, stderr)
 	fields, ok := doc["error"].(map[string]any)
-	if !ok || doc["ok"] != false || len(doc) != 2 || len(fields) != 4 {
+	expected := 4
+	if _, present := fields["unconfirmed"]; present {
+		expected++
+	}
+	if !ok || doc["ok"] != false || len(doc) != 2 || len(fields) != expected {
 		t.Fatalf("%v: envelope = %v", args, doc)
 	}
 	if _, isList := fields["applied"].([]any); !isList {

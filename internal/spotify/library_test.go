@@ -93,3 +93,21 @@ func TestPageQuery(t *testing.T) {
 		t.Errorf("pageQuery(20, 40) = %v", got)
 	}
 }
+
+func TestContainsBatchFailureReportsNoChanges(t *testing.T) {
+	calls := 0
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		writeJSON(t, w, make([]bool, libraryBatchSize))
+	})
+	_, err := client.ContainsItems(context.Background(), manyURIs(libraryBatchSize+1))
+	var apiErr *APIError
+	var partial *PartialError
+	if calls != 2 || !errors.As(err, &apiErr) || errors.As(err, &partial) || IsUnconfirmed(err) {
+		t.Errorf("error = %v after %d calls", err, calls)
+	}
+}

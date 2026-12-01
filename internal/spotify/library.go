@@ -3,6 +3,7 @@ package spotify
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -31,15 +32,14 @@ func (c *Client) mutateLibrary(ctx context.Context, method string, uris []string
 
 func (c *Client) ContainsItems(ctx context.Context, uris []string) ([]bool, error) {
 	saved := make([]bool, 0, len(uris))
-	err := inBatches(uris, libraryBatchSize, func(_ int, batch []string) error {
+	for batch := range slices.Chunk(uris, libraryBatchSize) {
 		var found []bool
 		if err := c.get(ctx, "/me/library/contains", libraryQuery(batch), &found); err != nil {
-			return err
+			return saved, err
 		}
 		saved = append(saved, found...)
-		return nil
-	})
-	return saved, err
+	}
+	return saved, nil
 }
 
 func libraryQuery(uris []string) map[string]string {
