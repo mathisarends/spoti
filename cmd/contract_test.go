@@ -259,7 +259,7 @@ func TestHelpAndVersionHonorJSON(t *testing.T) {
 	if search["effect"] != effectRead {
 		t.Errorf("effect = %v", search["effect"])
 	}
-	flag := search["flags"].([]any)[2].(map[string]any)
+	flag := helpFlag(t, search, "type")
 	if flag["name"] != "type" || flag["required"] != true || flag["type"] != "track|album|artist|playlist|show|episode" {
 		t.Errorf("type flag = %v", flag)
 	}
@@ -275,5 +275,37 @@ func TestUnknownResponseBodyIsAnAPIError(t *testing.T) {
 	newFakeSpotify(t, map[string]response{"GET /me/player": {http.StatusOK, "<html>"}})
 	if f, _ := runError(t, "player", "status"); f.Code != codeAPIError {
 		t.Errorf("failure = %+v", f)
+	}
+}
+
+func helpFlag(t *testing.T, data map[string]any, name string) map[string]any {
+	t.Helper()
+	for _, entry := range data["flags"].([]any) {
+		flag := entry.(map[string]any)
+		if flag["name"] == name {
+			return flag
+		}
+	}
+	t.Fatalf("%s help lacks --%s", data["command"], name)
+	return nil
+}
+
+func TestHelpIncludesGlobalFlagsAndCurrentEffect(t *testing.T) {
+	for _, path := range []string{"library add", "library remove", "playlist remove", "library contains"} {
+		args := strings.Fields(path)
+		want := effectNonIdempotent
+		if path == "library contains" {
+			want = effectRead
+		}
+		data := runData(t, append(args, "--current", "--help")...)
+		if data["effect"] != want {
+			t.Errorf("%s --current effect = %v", path, data["effect"])
+		}
+		data = runData(t, append(args, "--help")...)
+		helpFlag(t, data, "json")
+		helpFlag(t, data, "quiet")
+		if want == effectNonIdempotent && (data["effect"] != effectIdempotent || helpFlag(t, data, "current")["effect_when_true"] != want) {
+			t.Errorf("%s default schema = %v", path, data)
+		}
 	}
 }

@@ -122,7 +122,9 @@ from the queue, and lists only the items of playlists you may access.
 
 `spoti --help --json` returns the whole command tree with arguments, flags, and
 the effect of every command: `read`, `idempotent`, or `non_idempotent`. It works
-on every command, and so does `--json` everywhere else.
+on every command. Each command lists its local and inherited flags. A boolean
+flag that changes the command's effect declares `effect_when_true`. Asking for
+help with that flag enabled shows the resulting effect on the command itself.
 
 Success goes to stdout, errors go to stderr:
 
