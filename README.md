@@ -137,8 +137,11 @@ Success goes to stdout, errors go to stderr:
 - **`retryable`** means repeating the exact same call is safe and may succeed. It
   is `false` after a timeout of a `non_idempotent` command, or of any change
   made with `--current`, since the item may have changed in the meantime.
-- **`applied`** lists the changes confirmed before the failure, so a partially
-  completed `queue add` can be continued with the rest.
+- **`applied`** lists the changes confirmed before the failure, in input order.
+  For URI batches, `unconfirmed` lists the attempted URIs whose outcome is
+  unknown and is omitted when empty. For `queue add A B C`, if `applied` is
+  `[A]` and `unconfirmed` is `[B]`, check the queue before resending B. C was
+  never attempted. Count entries by position when the input contains duplicates.
 - `auth login --json` first writes `{"consent_url": "..."}` to stderr, then waits.
 
 Rate-limited requests are retried after a short wait. An exhausted account quota

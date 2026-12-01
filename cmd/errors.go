@@ -72,7 +72,8 @@ type failure struct {
 	// Retryable means repeating the exact same call is safe and may succeed.
 	Retryable bool `json:"retryable"`
 	// Applied lists the changes confirmed before the failure.
-	Applied []string `json:"applied"`
+	Applied     []string `json:"applied"`
+	Unconfirmed []string `json:"unconfirmed,omitempty"`
 }
 
 func describeFailure(err error, started bool, effect string) failure {
@@ -80,9 +81,10 @@ func describeFailure(err error, started bool, effect string) failure {
 	var partial *spotify.PartialError
 	if errors.As(err, &partial) {
 		f.Applied = partial.Applied
+		f.Unconfirmed = partial.Unconfirmed
 	}
 	f.Retryable = isTransient(err, f.Code) &&
-		(effect != effectNonIdempotent || (len(f.Applied) == 0 && !isUnconfirmed(err)))
+		(effect != effectNonIdempotent || (len(f.Applied) == 0 && !spotify.IsUnconfirmed(err)))
 	return f
 }
 
@@ -143,13 +145,6 @@ func isTransient(err error, code string) bool {
 		(errors.As(err, &apiErr) && apiErr.StatusCode >= 500)
 }
 
-func isUnconfirmed(err error) bool {
-	var apiErr *spotify.APIError
-	var netErr *spotify.NetworkError
-	return (errors.As(err, &apiErr) && apiErr.Unconfirmed) ||
-		(errors.As(err, &netErr) && netErr.Unconfirmed)
-}
-
 func reportError(w io.Writer, f failure, asJSON bool, commandPath string) int {
 	code, ok := exitCodes[f.Code]
 	if !ok {
@@ -165,6 +160,9 @@ func reportError(w io.Writer, f failure, asJSON bool, commandPath string) int {
 	_, _ = fmt.Fprintln(w, "error:", f.Message)
 	for _, applied := range f.Applied {
 		_, _ = fmt.Fprintln(w, "applied:", applied)
+	}
+	for _, uri := range f.Unconfirmed {
+		_, _ = fmt.Fprintln(w, "unconfirmed:", uri)
 	}
 	if f.Code == codeUsage {
 		_, _ = fmt.Fprintf(w, "Run '%s --help' for usage.\n", commandPath)

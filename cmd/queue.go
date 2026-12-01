@@ -36,7 +36,8 @@ func queueAddCmd() *cobra.Command {
 		Long: `Append tracks or episodes to the queue.
 
 Items are queued one by one; if one fails, error.applied lists those already
-queued. Spotify cannot remove items from the queue.`,
+queued, and error.unconfirmed lists any URI that may already be queued. Check
+the queue before resending that URI. Spotify cannot remove items from the queue.`,
 		Example: "  spoti queue add spotify:track:4u7EnebtmKWzUH433cf5Qv",
 		Args:    cobra.MinimumNArgs(1),
 	})

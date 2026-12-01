@@ -1,6 +1,7 @@
 package spotify
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -89,11 +90,21 @@ func (e *ResponseError) Error() string { return "unreadable Spotify response: " 
 
 func (e *ResponseError) Unwrap() error { return e.Err }
 
+func IsUnconfirmed(err error) bool {
+	var apiErr *APIError
+	var netErr *NetworkError
+	var respErr *ResponseError
+	return (errors.As(err, &apiErr) && apiErr.Unconfirmed) ||
+		(errors.As(err, &netErr) && netErr.Unconfirmed) ||
+		(errors.As(err, &respErr) && respErr.Unconfirmed)
+}
+
 // PartialError reports a multi-request mutation that stopped partway.
 type PartialError struct {
-	Applied []string
-	Total   int
-	Err     error
+	Applied     []string
+	Unconfirmed []string
+	Total       int
+	Err         error
 }
 
 func (e *PartialError) Error() string {
@@ -106,10 +117,14 @@ func inBatches(uris []string, size int, apply func(offset int, batch []string) e
 	for offset := 0; offset < len(uris); offset += size {
 		batch := uris[offset:min(offset+size, len(uris))]
 		if err := apply(offset, batch); err != nil {
-			if offset > 0 {
-				return &PartialError{Applied: uris[:offset], Total: len(uris), Err: err}
+			var uncertain []string
+			if IsUnconfirmed(err) {
+				uncertain = batch
 			}
-			return err
+			if offset == 0 && len(uncertain) == 0 {
+				return err
+			}
+			return &PartialError{Applied: uris[:offset], Unconfirmed: uncertain, Total: len(uris), Err: err}
 		}
 	}
 	return nil

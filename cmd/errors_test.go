@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -196,5 +197,25 @@ func TestNoActiveDeviceSurvivesFailedLookup(t *testing.T) {
 	})
 	if f, _ := runError(t, "player", "next"); f.Code != codeNoActiveDevice {
 		t.Errorf("failure = %+v", f)
+	}
+}
+
+func TestQueueFailureIdentifiesAttemptWithUnknownOutcome(t *testing.T) {
+	for _, failAt := range []int{1, 2} {
+		newFakeSpotify(t, nil)
+		calls := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if calls == failAt {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		t.Setenv("SPOTI_API_BASE_URL", srv.URL)
+		input := []string{trackURI, trackURI, trackURI2}
+		f, _ := runError(t, append([]string{"queue", "add"}, input...)...)
+		if calls != failAt || !slices.Equal(f.Applied, input[:failAt-1]) || !slices.Equal(f.Unconfirmed, input[failAt-1:failAt]) || f.Retryable {
+			t.Errorf("failure = %+v after %d calls", f, calls)
+		}
 	}
 }
