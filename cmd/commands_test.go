@@ -491,6 +491,7 @@ func TestPlaylistCreateAndUpdate(t *testing.T) {
 	}
 
 	for args, want := range map[string]map[string]any{
+		"--description=":                      {"description": ""},
 		"--name New":                          {"name": "New"},
 		"--visibility private":                {"public": false},
 		"--description d --visibility public": {"description": "d", "public": true},
@@ -540,7 +541,10 @@ func TestPlaylistReplaceAndDelete(t *testing.T) {
 		t.Errorf("call = %+v", c)
 	}
 	fake = newFakeSpotify(t, nil)
-	runData(t, "playlist", "delete", playlistURI, "--yes")
+	stdout, stderr, code := runCLI("playlist", "delete", playlistURI, "--yes")
+	if code != 0 || stderr != "" || stdout != "Removed "+playlistURI+" from your library.\n" {
+		t.Errorf("delete confirmation: stdout = %q, stderr = %q, code = %d", stdout, stderr, code)
+	}
 	if c := onlyMutation(t, fake); c.Method != "DELETE" || c.Path != "/me/library" || c.Query["uris"] != playlistURI {
 		t.Errorf("call = %+v", c)
 	}
