@@ -142,3 +142,35 @@ func TestAuthStatusAndLogout(t *testing.T) {
 		t.Errorf("failure = %+v", f)
 	}
 }
+
+func TestAuthSetupKeepsEnvironmentOutOfStorage(t *testing.T) {
+	newFakeSpotify(t, nil)
+	t.Setenv("SPOTI_CLIENT_SECRET", "env-secret")
+	t.Setenv("SPOTI_REDIRECT_URI", "http://127.0.0.1:9/runtime")
+	data := runData(t, "auth", "setup", "--redirect-uri", "http://127.0.0.1:8/stored")
+	if data["redirect_uri"] != "http://127.0.0.1:9/runtime" {
+		t.Fatalf("effective setup = %v", data)
+	}
+	stored, err := config.LoadStoredApp()
+	if err != nil || stored != (config.App{RedirectURI: "http://127.0.0.1:8/stored"}) {
+		t.Fatalf("stored = %+v, err = %v", stored, err)
+	}
+}
+
+func TestAuthSetupRejectsInvalidRedirectBeforeSaving(t *testing.T) {
+	newFakeSpotify(t, nil)
+	runData(t, "auth", "setup", "--client-id", "original")
+	before, err := config.LoadStoredApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, uri := range []string{"%", "callback", "http://127.0.0.1:70000/cb", "https://127.0.0.1:9/cb"} {
+		f, code := runError(t, "auth", "setup", "--client-id", "replacement", "--redirect-uri", uri)
+		if f.Code != codeUsage || code != exitUsage {
+			t.Fatalf("%s: %+v, %d", uri, f, code)
+		}
+	}
+	if after, err := config.LoadStoredApp(); err != nil || after != before {
+		t.Fatalf("stored = %+v, err = %v", after, err)
+	}
+}

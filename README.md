@@ -34,7 +34,10 @@ go install github.com/mathisarends/spoti@latest
    `SPOTI_CLIENT_ID`, `SPOTI_CLIENT_SECRET`, `SPOTI_REDIRECT_URI`.
 
    A local `.env` can supply those settings plus `SPOTI_CONFIG_DIR`.
-   Exported variables take precedence. All auth commands
+   Setup writes explicitly supplied settings to the config file. Environment
+   overrides apply at runtime and take precedence over stored settings.
+   The login callback uses a local HTTP loopback address with an explicit port.
+   All auth commands
    use the selected profile, including status and logout.
 
 4. Log in:

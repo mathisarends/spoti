@@ -23,9 +23,13 @@ func newCallbackServer(redirect *url.URL, state string, codeCh chan<- string, er
 	if path == "" {
 		path = "/"
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc(path, cs.handle)
-	cs.srv = &http.Server{Addr: cs.addr, Handler: mux}
+	cs.srv = &http.Server{Addr: cs.addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != path {
+			http.NotFound(w, r)
+			return
+		}
+		cs.handle(w, r)
+	})}
 	return cs
 }
 
