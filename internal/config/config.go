@@ -54,18 +54,37 @@ func Dir() (string, error) {
 
 var ErrNoClientID = errors.New("no Spotify client ID configured: run `spoti auth setup --client-id <id>` or set SPOTI_CLIENT_ID")
 
-// Env vars (SPOTI_CLIENT_ID, SPOTI_CLIENT_SECRET, SPOTI_REDIRECT_URI) win over the config file.
-func LoadApp() (App, error) {
+func LoadStoredApp() (App, error) {
 	app := App{RedirectURI: defaultRedirectURI}
 
 	dir, err := Dir()
 	if err != nil {
 		return app, err
 	}
-	if data, err := os.ReadFile(filepath.Join(dir, configFile)); err == nil {
-		_ = json.Unmarshal(data, &app)
+	data, err := os.ReadFile(filepath.Join(dir, configFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return app, nil
 	}
+	if err != nil {
+		return app, err
+	}
+	err = json.Unmarshal(data, &app)
+	return app, err
+}
 
+func LoadApp() (App, error) {
+	app, err := LoadStoredApp()
+	if err != nil {
+		return app, err
+	}
+	app = app.WithEnvironment()
+	if app.ClientID == "" {
+		return app, ErrNoClientID
+	}
+	return app, nil
+}
+
+func (app App) WithEnvironment() App {
 	if v := os.Getenv("SPOTI_CLIENT_ID"); v != "" {
 		app.ClientID = v
 	}
@@ -76,10 +95,7 @@ func LoadApp() (App, error) {
 		app.RedirectURI = v
 	}
 
-	if app.ClientID == "" {
-		return app, ErrNoClientID
-	}
-	return app, nil
+	return app
 }
 
 func SaveApp(app App) error {

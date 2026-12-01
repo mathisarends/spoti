@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,6 +65,20 @@ func (a *Authenticator) EnsureToken(ctx context.Context) (string, error) {
 	return refreshed.AccessToken, nil
 }
 
+// ParseRedirectURI checks that the local HTTP callback server can use the URI.
+func ParseRedirectURI(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	if u.Scheme != "http" || u.User != nil || u.Fragment != "" || err != nil || port == 0 ||
+		(u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback()) {
+		return nil, errors.New("expected an HTTP loopback address with a port, such as http://127.0.0.1:8888/callback")
+	}
+	return u, nil
+}
+
 // Login hands the consent URL to present and waits for the browser redirect.
 func (a *Authenticator) Login(ctx context.Context, present func(consentURL string)) (config.Tokens, error) {
 	pair, err := newPKCEPair()
@@ -74,7 +90,7 @@ func (a *Authenticator) Login(ctx context.Context, present func(consentURL strin
 		return config.Tokens{}, err
 	}
 
-	redirect, err := url.Parse(a.App.RedirectURI)
+	redirect, err := ParseRedirectURI(a.App.RedirectURI)
 	if err != nil {
 		return config.Tokens{}, fmt.Errorf("invalid redirect URI: %w", err)
 	}

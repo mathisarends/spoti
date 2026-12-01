@@ -33,7 +33,8 @@ func authSetupCmd() *cobra.Command {
 		Long: `Register your Spotify app's client ID and redirect URI.
 
 Create an app at https://developer.spotify.com/dashboard, add the redirect URI
-in its settings, then pass its client ID. Omitted values stay unchanged.`,
+in its settings, then pass its client ID. Environment overrides apply at runtime. Only values
+passed as flags are updated in the config file.`,
 		Example: "  spoti auth setup --client-id 0123456789abcdef0123456789abcdef",
 		Args:    cobra.NoArgs,
 	})
@@ -41,8 +42,8 @@ in its settings, then pass its client ID. Omitted values stay unchanged.`,
 	clientSecret := textFlag(cmd, "client-secret", "Spotify app client secret (optional, PKCE works without it)")
 	redirectURI := textFlag(cmd, "redirect-uri", "OAuth redirect URI (initially http://127.0.0.1:8888/callback)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		app, err := config.LoadApp()
-		if err != nil && !errors.Is(err, config.ErrNoClientID) {
+		app, err := config.LoadStoredApp()
+		if err != nil {
 			return err
 		}
 		if clientID.value != nil {
@@ -54,14 +55,21 @@ in its settings, then pass its client ID. Omitted values stay unchanged.`,
 		if redirectURI.value != nil {
 			app.RedirectURI = *redirectURI.value
 		}
-		if app.ClientID == "" {
+		if _, err := spotify.ParseRedirectURI(app.RedirectURI); err != nil {
+			return usageErrorf("invalid --redirect-uri: %v", err)
+		}
+		effective := app.WithEnvironment()
+		if _, err := spotify.ParseRedirectURI(effective.RedirectURI); err != nil {
+			return usageErrorf("invalid SPOTI_REDIRECT_URI: %v", err)
+		}
+		if effective.ClientID == "" {
 			return usageErrorf("--client-id is required (create an app at https://developer.spotify.com/dashboard)")
 		}
 		if err := config.SaveApp(app); err != nil {
 			return err
 		}
-		return writeChange(cmd, setupResult{app.ClientID, app.RedirectURI},
-			"Saved. Register this redirect URI in your Spotify app settings, then run `spoti auth login`:\n"+app.RedirectURI)
+		return writeChange(cmd, setupResult{effective.ClientID, effective.RedirectURI},
+			"Saved. Register this redirect URI in your Spotify app settings, then run `spoti auth login`:\n"+effective.RedirectURI)
 	}
 	return cmd
 }
