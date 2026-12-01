@@ -54,7 +54,7 @@ playing or paused as it was.`,
 		Example: "  spoti device transfer 0d1841b0976bae2a3a310dd74c0f3df354899bc8 --no-play",
 		Args:    cobra.ExactArgs(1),
 	})
-	noPlay := cmd.Flags().Bool("no-play", false, "move playback without starting it")
+	noPlay := cmd.Flags().Bool("no-play", false, "preserve the current playing or paused state")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		deviceID := args[0]
 		if strings.TrimSpace(deviceID) == "" {

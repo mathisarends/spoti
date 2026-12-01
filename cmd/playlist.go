@@ -59,7 +59,7 @@ func playlistCreateCmd() *cobra.Command {
 		Example: `  spoti playlist create "Road Trip" --description "Summer" --visibility public`,
 		Args:    cobra.ExactArgs(1),
 	})
-	description := textFlag(cmd, "description", "playlist description")
+	description := cmd.Flags().String("description", "", "playlist description")
 	visibility := enumFlag(cmd, "visibility", visibilityPrivate, "who can see the playlist", visibilityPublic, visibilityPrivate)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if strings.TrimSpace(args[0]) == "" {
@@ -69,7 +69,7 @@ func playlistCreateCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		playlist, err := client.CreatePlaylist(cmd.Context(), args[0], description.String(), visibility.value == visibilityPublic)
+		playlist, err := client.CreatePlaylist(cmd.Context(), args[0], *description, visibility.value == visibilityPublic)
 		if err != nil {
 			return err
 		}
@@ -87,13 +87,13 @@ func playlistUpdateCmd() *cobra.Command {
 		Example: `  spoti playlist update spotify:playlist:37i9dQZF1DXcBWIGoYBM5M --name "Road Trip 2"`,
 	})
 	name := textFlag(cmd, "name", "new name")
-	description := textFlag(cmd, "description", "new description")
+	description := cmd.Flags().String("description", "", "new description (use --description= to clear it)")
 	visibility := enumFlag(cmd, "visibility", "", "who can see the playlist", visibilityPublic, visibilityPrivate)
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
 		if err := cobra.ExactArgs(1)(cmd, args); err != nil {
 			return err
 		}
-		if name.value == nil && description.value == nil && visibility.value == "" {
+		if name.value == nil && !cmd.Flags().Changed("description") && visibility.value == "" {
 			return usageErrorf("pass at least one of --name, --description, --visibility")
 		}
 		return nil
@@ -107,7 +107,10 @@ func playlistUpdateCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		details := spotify.PlaylistDetails{Name: name.value, Description: description.value}
+		details := spotify.PlaylistDetails{Name: name.value}
+		if cmd.Flags().Changed("description") {
+			details.Description = description
+		}
 		if visibility.value != "" {
 			details.Public = ptr(visibility.value == visibilityPublic)
 		}
@@ -258,7 +261,7 @@ not.`,
 		if err != nil {
 			return err
 		}
-		if err := requireYes(*yes, "delete "+playlist.URI()); err != nil {
+		if err := requireYes(*yes, "remove "+playlist.URI()+" from your library"); err != nil {
 			return err
 		}
 		client, err := newClient()
@@ -268,7 +271,7 @@ not.`,
 		if err := client.UnfollowPlaylist(cmd.Context(), playlist.URI()); err != nil {
 			return err
 		}
-		return writeChange(cmd, playlistResult{playlist.URI(), []string{}}, "Deleted "+playlist.URI()+".")
+		return writeChange(cmd, playlistResult{playlist.URI(), []string{}}, "Removed "+playlist.URI()+" from your library.")
 	}
 	return cmd
 }

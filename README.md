@@ -98,13 +98,13 @@ There are no aliases, and flags mean the same thing on every command.
 | `library add\|remove\|contains <ref...>\|--current` | Change or check what is saved                                       |
 | `playlist list`                                    | Playlists you own or follow                                         |
 | `playlist create <name>`                           | `--description`, `--visibility public\|private` (default private)   |
-| `playlist update <playlist>`                       | `--name`, `--description`, `--visibility`                           |
+| `playlist update <playlist>`                       | `--name`, `--description` (clear with `--description=`), `--visibility` |
 | `playlist add <playlist> <ref...>\|--current`      | Add items, at the end or at `--position`                            |
 | `playlist remove <playlist> <ref...>\|--current`   | Remove every occurrence of items                                    |
 | `playlist replace <playlist> <ref...> --yes`       | Overwrite the contents                                              |
 | `playlist delete <playlist> --yes`                 | Remove the playlist from your library (Spotify has no real delete)  |
 | `device list`                                      | Online devices                                                      |
-| `device transfer <device-id>`                      | Move playback (`--no-play` keeps it paused)                         |
+| `device transfer <device-id>`                      | Move playback (`--no-play` preserves the playing or paused state)    |
 | `user top --type track\|artist`                    | Most played, `--time-range short\|medium\|long`                     |
 | `user history`                                     | Recently played tracks                                              |
 | `auth setup` / `login` / `status` / `logout`       | Manage the login; `status` fails with `not_logged_in`               |
