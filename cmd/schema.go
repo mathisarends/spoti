@@ -17,11 +17,12 @@ type commandSchema struct {
 }
 
 type flagSchema struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Default     string `json:"default"`
-	Required    bool   `json:"required"`
-	Description string `json:"description"`
+	EffectWhenTrue string `json:"effect_when_true,omitempty"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	Default        string `json:"default"`
+	Required       bool   `json:"required"`
+	Description    string `json:"description"`
 }
 
 // describeCommand covers the whole subtree, so one call to
@@ -33,16 +34,22 @@ func describeCommand(cmd *cobra.Command) commandSchema {
 		Summary:     cmd.Short,
 		Description: cmd.Long,
 		Examples:    cmd.Example,
-		Effect:      cmd.Annotations[effectAnnotation],
+		Effect:      effectOf(cmd),
 		Flags:       []flagSchema{},
 	}
-	cmd.LocalFlags().VisitAll(func(f *pflag.Flag) {
+	visit := func(f *pflag.Flag) {
 		if f.Name == "help" || f.Name == "version" {
 			return
 		}
 		_, required := f.Annotations[cobra.BashCompOneRequiredFlag]
-		schema.Flags = append(schema.Flags, flagSchema{f.Name, f.Value.Type(), f.DefValue, required, f.Usage})
-	})
+		flag := flagSchema{Name: f.Name, Type: f.Value.Type(), Default: f.DefValue, Required: required, Description: f.Usage}
+		if f.Name == "current" && commandEffect(cmd, true) != commandEffect(cmd, false) {
+			flag.EffectWhenTrue = commandEffect(cmd, true)
+		}
+		schema.Flags = append(schema.Flags, flag)
+	}
+	cmd.LocalFlags().VisitAll(visit)
+	cmd.InheritedFlags().VisitAll(visit)
 	for _, sub := range cmd.Commands() {
 		if !sub.Hidden {
 			schema.Commands = append(schema.Commands, describeCommand(sub))

@@ -145,8 +145,12 @@ func leaf(effect string, cmd *cobra.Command) *cobra.Command {
 }
 
 func effectOf(cmd *cobra.Command) string {
+	return commandEffect(cmd, useCurrent(cmd))
+}
+
+func commandEffect(cmd *cobra.Command, current bool) string {
 	effect := cmd.Annotations[effectAnnotation]
-	if effect != effectRead && useCurrent(cmd) {
+	if effect != effectRead && current {
 		return effectNonIdempotent
 	}
 	return effect
